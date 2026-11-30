@@ -21,11 +21,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  ver:
+  version-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.ver.outputs.full }}
       publish: ${{ steps.ver.outputs.release }}
+      mode: ${{ steps.ver.outputs.mode }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
@@ -37,13 +39,18 @@ jobs:
         run: |
           set -eu
           mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
-          out="$(sh build/version.sh "$mode")"
-          full="$(printf '%s\n' "$out" | sed -n 's/^FULL=//p')"
-          rel="$(printf '%s\n' "$out" | sed -n 's/^RELEASE=//p')"
-          [ -n "$full" ] || { echo "::error::version.sh gave no FULL= line: $out"; exit 1; }
-          [ "$GITHUB_REF_NAME" = main ] || rel=no
-          { echo "full=$full"; echo "release=$rel"; } >> "$GITHUB_OUTPUT"
-          echo "version=$full publish=$rel"
+          full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product python315 --mode "$mode")"
+          minted=no; git rev-parse -q --verify "refs/tags/$full" >/dev/null && minted=yes
+          rel=no
+          # spec: SKILL.md "Release workflow" -- only a push to main or an explicit dispatch publishes
+          case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
+            push:refs/heads/main|workflow_dispatch:refs/heads/main)
+              if [ "$mode" = local ] || [ "$minted" = no ]; then rel=yes; fi ;;
+          esac
+          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product python315 --version "$full" --sha "$GITHUB_SHA" \
+            --mode "$mode" --publishing "$rel"
+          { echo "full=$full"; echo "release=$rel"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
+          echo "version=$full publish=$rel mode=$mode"
 
   source:
     runs-on: ubuntu-latest
@@ -70,6 +77,7 @@ jobs:
             --cert-identity "$CPYTHON_SIGNER" --cert-oidc-issuer "$CPYTHON_SIGNER_ISSUER" "$tarball"
 
   tests:
+    needs: version-check
     runs-on: macos-26
     timeout-minutes: 150
     steps:
@@ -88,7 +96,7 @@ jobs:
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
 
   build-arm64:
-    needs: [ver, source]
+    needs: [version-check, source]
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -123,7 +131,7 @@ jobs:
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
 
   build-x86_64:
-    needs: [ver, build-arm64]
+    needs: [version-check, build-arm64]
     runs-on: macos-26
     timeout-minutes: 120
     steps:
@@ -165,11 +173,11 @@ jobs:
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
 
   package:
-    needs: [ver, build-arm64, build-x86_64]
+    needs: [version-check, build-arm64, build-x86_64]
     runs-on: macos-26
     timeout-minutes: 90
     env:
-      V: ${{ needs.ver.outputs.version }}
+      V: ${{ needs.version-check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0, persist-credentials: false }
@@ -195,7 +203,7 @@ jobs:
         run: |
           sh build/merge.sh --x86_64 "$MAVERICKS_BUILD_ROOT/stage-x86_64" --arm64 "$MAVERICKS_BUILD_ROOT/stage-arm64" \
             --out "$MAVERICKS_BUILD_ROOT/stage-universal"
-      - name: Pin the version the ver job resolved
+      - name: Pin the version version-check resolved
         run: printf '%s\n' "$V" > VERSION
       - name: Build the universal Sparkle updater
         run: sh build/build-updater.sh --arch x86_64 --arch arm64 --out "$MAVERICKS_BUILD_ROOT/python315-updater.app"
@@ -220,7 +228,7 @@ jobs:
           digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
           sh "$SHIPYARD_SCRIPTS/release-state-record.sh" --notes-file "$DIST/RELEASE_NOTES.md" --digest "$digest"
       - name: Sign the pkg and write its feed
-        if: needs.ver.outputs.publish == 'yes'
+        if: needs.version-check.outputs.publish == 'yes'
         env:
           SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
@@ -232,7 +240,7 @@ jobs:
             --pkg-url "https://github.com/${GITHUB_REPOSITORY}/releases/download/$V/python-$V.pkg" \
             --notes-file "$DIST/RELEASE_NOTES.md" --pkg "$DIST/python-$V.pkg" --min-os 10.9.5
       - name: Unsigned stand-in feed (never published)
-        if: needs.ver.outputs.publish != 'yes'
+        if: needs.version-check.outputs.publish != 'yes'
         run: sh "$SHIPYARD_SCRIPTS/stand-in-feeds.sh" "$DIST" "$V"
       - name: Artifact conformance
         run: |
@@ -240,7 +248,7 @@ jobs:
           facts="$(sh "$SHIPYARD_SCRIPTS/artifact-facts.sh" "$DIST" "$V")"
           printf '%s\n' "$facts" | sh "$SHIPYARD_SCRIPTS/check-artifact-conformance.sh"
       - name: The feed is an upgrade on this line
-        if: needs.ver.outputs.publish == 'yes'
+        if: needs.version-check.outputs.publish == 'yes'
         run: |
           sh "$SHIPYARD_SCRIPTS/assert_appcast_upgradeable.sh" --appcast "$DIST/python315.xml" --version "$V" \
             --upstream-glob "$(printf '%s' "$V" | cut -d. -f1,2).*"
@@ -256,11 +264,11 @@ jobs:
         run: sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
 
   installed-arm64:
-    needs: [ver, package]
+    needs: [version-check, package]
     runs-on: macos-26
     timeout-minutes: 180
     env:
-      V: ${{ needs.ver.outputs.version }}
+      V: ${{ needs.version-check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -305,7 +313,7 @@ jobs:
           retention-days: 14
 
   vm-test:
-    needs: [ver, package]
+    needs: [version-check, package]
     runs-on: ubuntu-latest
     timeout-minutes: 240
     permissions:
@@ -319,7 +327,7 @@ jobs:
       - name: Install the pkg on Mac OS X 10.9, smoke it and run the regression suite there
         uses: Mavergreen/mavericks-vm@v1
         env:
-          PY_VERSION: ${{ needs.ver.outputs.version }}
+          PY_VERSION: ${{ needs.version-check.outputs.version }}
         with:
           image-key: ${{ secrets.MAVERICKS_VM_KEY }}
           envs: PY_VERSION
@@ -346,16 +354,20 @@ jobs:
           retention-days: 14
 
   scan:
-    needs: [ver, package]
-    if: always() && needs.ver.outputs.publish == 'yes'
+    needs: [version-check, package]
+    if: always() && needs.version-check.outputs.publish == 'yes'
     permissions: { actions: read, contents: read }
     uses: Mavergreen/shipyard/.github/workflows/scan-for-key.yml@v1
     with: { artifact: mavergreen-python-315 }
     secrets: { SPARKLE_PRIVATE_KEY: "${{ secrets.SPARKLE_PRIVATE_KEY }}" }
 
   publish:
-    needs: [ver, source, tests, build-arm64, build-x86_64, package, installed-arm64, vm-test, scan]
-    if: needs.ver.outputs.publish == 'yes'
+    needs: [version-check, source, tests, build-arm64, build-x86_64, package, installed-arm64, vm-test, scan]
+    if: needs.version-check.outputs.publish == 'yes'
     permissions: { contents: write }
     uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
-    with: { version: "${{ needs.ver.outputs.version }}", artifact: mavergreen-python-315 }
+    with:
+      version: "${{ needs.version-check.outputs.version }}"
+      product: python315
+      release-mode: "${{ needs.version-check.outputs.mode }}"
+      artifact: mavergreen-python-315
