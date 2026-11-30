@@ -111,7 +111,8 @@ EOF
   set -- "$@" --postinstall-hook "$work/postinstall-hook"
 fi
 sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage "$root" --product "$short" --name "Python $ver" \
-  --group python --line "$line" --version "$V" --updater-app "$app" --scripts-out "$work/scripts" "$@" >&2
+  --group python --line "$line" --version "$V" --updater-app "$app" --scripts-out "$work/scripts" \
+  --slim-host 'bin/*' "$@" >&2
 find "$root" -name '._*' -exec rm -f {} + 2>/dev/null || true
 
 cp "$MAVERICKS_ROOT/scripts/resources/Welcome.html" "$work/resources/"
