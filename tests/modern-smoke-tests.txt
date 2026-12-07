@@ -1,0 +1,17 @@
+# The regression tests modern-smoke runs against the installed arm64 slice on Apple Silicon: the
+# C and C++ extension builds (test_cext) that need clang22-cross and the 11.3 SDK, and the modules most tied to the arch,
+# the loader and the static ingredients. About 20 minutes. The whole suite runs by hand, once per
+# upstream version (tests/known-failures/arm64-runs.md).
+test_cext
+test_sysconfig
+test_venv
+test_site
+test_platform
+test_ctypes
+test_sqlite3
+test_lzma
+test_zstd
+test_hashlib
+test_struct
+test_math
+test_threading

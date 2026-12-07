@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- build-deps.sh gets clang22 from a pkg, and the archives are read as Mach-O
+# platform: host-agnostic
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 MAVERICKS_ROOT="$(cd "$here/.." && pwd)"; export MAVERICKS_ROOT
@@ -44,11 +44,11 @@ for arch in x86_64 arm64; do
     -Wl,-force_load,"$out/lib/liblzma.a" -Wl,-force_load,"$out/lib/libzstd.a" \
     -Wl,-force_load,"$out/lib/libsqlite3.a" > "$t/link.log" 2>&1 || {
       cat "$t/link.log"; fail "a program using every part of the three archives does not link"; }
-  if [ "$(uname -m)" = "$arch" ]; then
+  if [ "$(uname -s)" = Darwin ] && [ "$(uname -m)" = "$arch" ]; then
     "$t/deps-link-$arch" > "$t/run.log" 2>&1 || { cat "$t/run.log"; fail "the linked program failed"; }
     sed "s/^/  $arch: /" "$t/run.log"
   else
-    echo "  $arch: linked; not run, since this host is $(uname -m)"
+    echo "  $arch: linked; not run, since this host is $(uname -s) $(uname -m)"
   fi
   if [ "$arch" = x86_64 ]; then
     MAVERICKS_ALLOW_ARCHS=x86_64 MAVERICKS_DEVIATIONS_ROOT="$MAVERICKS_ROOT" \

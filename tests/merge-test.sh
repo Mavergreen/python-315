@@ -1,16 +1,17 @@
 #!/bin/sh
-# platform: macOS-only -- merge.sh runs lipo-merge-tree.sh, and the checks compile pyconfig.h with clang22
+# platform: host-agnostic
 #   usage: [PY_STAGE=DIR] tests/merge-test.sh
 #          Checks tests/slice-parity-test.sh, build/merge.sh and build/link-arch-files.sh on synthetic
 #          stages. Tiny trees, whose python3.15 is a stand-in that only writes .pyc names, need no build;
 #          the rest need PY_STAGE, an x86_64 stage from build/build-python.sh, whose copy stands in for the
-#          arm64 slice with its Mach-O replaced by arm64 headers. Those run only on an x86_64 host: merge.sh
-#          runs the merged python3.15, and an arm64 host would run the stand-in headers. The tiny cases
+#          arm64 slice with its Mach-O replaced by arm64 headers. Those run only on an x86_64 Mac: merge.sh
+#          runs the merged python3.15, which neither an arm64 Mac (the stand-in headers) nor Linux can run. The tiny cases
 #          alone pass when PY_STAGE is unset or the host is not x86_64.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 MAVERICKS_ROOT="$(cd "$here/.." && pwd)"; export MAVERICKS_ROOT
 . "$MAVERICKS_ROOT/build/toolchain.sh"
+why="$(py_toolchain_can_build x86_64)" || { echo "SKIP: $why"; exit 77; }
 parity="$here/slice-parity-test.sh"
 merge="$MAVERICKS_ROOT/build/merge.sh"
 link="$MAVERICKS_ROOT/build/link-arch-files.sh"
@@ -183,8 +184,8 @@ echo "PASS tiny stages: slice parity names a module in one slice and each missin
 [ -n "${PY_STAGE:-}" ] || {
   echo "PASS: merge (ran: tiny stages; not run here: real stages, which need PY_STAGE, an x86_64 stage from build/build-python.sh)"
   exit 0; }
-[ "$(uname -m)" = x86_64 ] || {
-  echo "PASS: merge (ran: tiny stages; not run here: real stages, whose merged python3.15 would run the arm64 stand-in on this $(uname -m) host)"
+[ "$(uname -s)" = Darwin ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" != 1 ] || {
+  echo "PASS: merge (ran: tiny stages; not run here: real stages, whose merged python3.15 this $(uname -s) $(uname -m) host cannot run natively)"
   exit 0; }
 [ -x "$PY_STAGE$prefix/bin/python3.15" ] || fail "no $PY_STAGE$prefix/bin/python3.15"
 py_toolchain x86_64 > /dev/null

@@ -17,6 +17,8 @@
 #          REGRTEST_CONTEXT defaults to installed when <python>'s prefix is its configured prefix (the
 #          parent of sysconfig's LIBDIR; sysconfig's own `prefix` follows sys.prefix), else stage. A stage run refuses a host where the configured prefix exists: a stage's copied venv
 #          interpreters would load that installed libpython through python3.15's fallback rpath.
+#          REGRTEST_TESTS names a file of test modules, one per line (# comments allowed): only those run,
+#          and only <known-failures-file> lines whose test id is in one of them count.
 #          REGRTEST_JOBS is regrtest's -j, default 0 (CPUs + 2). A guest whose vCPUs are all its host's
 #          has none to spare for that, and its multiprocessing tests miss their timeouts.
 #          Exits 77 when given no arguments.
@@ -77,8 +79,18 @@ awk -v ctx="$context" -v nocc="$nocc" -v d="$t" '
   kind == "fails" || (kind == "stage" && ctx == "stage") || (kind == "nocompiler" && nocc) { print id > (d "/listed"); next }
   kind == "flaky" || kind == "ignore" { print id > (d "/" kind) }
   END { exit bad }' "$known" > "$t/known-errors" || fail "$known: $(cat "$t/known-errors")"
-for f in listed flaky ignore; do LC_ALL=C sort -o "$t/$f" "$t/$f"; done
 set --
+if [ -n "${REGRTEST_TESTS:-}" ]; then
+  [ -r "$REGRTEST_TESTS" ] || fail "cannot read REGRTEST_TESTS $REGRTEST_TESTS"
+  sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REGRTEST_TESTS" | grep . | LC_ALL=C sort -u > "$t/selected"
+  [ -s "$t/selected" ] || fail "REGRTEST_TESTS $REGRTEST_TESTS names no test module"
+  for f in listed flaky ignore; do
+    awk 'NR == FNR { sel[$0] = 1; next } { m = $0; sub(/\..*/, "", m) } m in sel' "$t/selected" "$t/$f" > "$t/$f.sel"
+    mv "$t/$f.sel" "$t/$f"
+  done
+  while read -r m; do set -- "$@" "$m"; done < "$t/selected"
+fi
+for f in listed flaky ignore; do LC_ALL=C sort -o "$t/$f" "$t/$f"; done
 while read -r id; do set -- "$@" --ignore "test.$id"; done < "$t/ignore"
 if [ "$nocc" -eq 1 ]; then
   echo "regrtest: the toolchain is absent ($absent), so nocompiler: tests must fail"

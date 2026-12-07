@@ -1,16 +1,17 @@
 #!/bin/sh
-# platform: macOS-only -- build/package-pkg.sh runs pkgbuild and productbuild, and pkgutil expands the result
+# platform: host-agnostic
 #   usage: [PY_STAGE=DIR [PY_UPDATER_APP=APP]] tests/package-manifest-test.sh
 #          Packages a tiny universal stand-in stage with build/package-pkg.sh, expands the pkg and runs its
 #          postinstall against a scratch volume: the components, Distribution, payload, manifest, farm
 #          links, per-arch links and the test-suite tarball are what the family and this product expect.
 #          With PY_STAGE (a stage from build/build-python.sh or build/merge.sh) it also packages that,
 #          with PY_UPDATER_APP or an updater build/build-updater.sh builds for this host, runs shipyard's
-#          artifact conformance over it, and runs the expanded python.
+#          artifact conformance over it, and runs the expanded python on a Mac whose hardware runs it.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 MAVERICKS_ROOT="$(cd "$here/.." && pwd)"; export MAVERICKS_ROOT
 . "$MAVERICKS_ROOT/build/toolchain.sh"
+why="$(py_toolchain_can_build x86_64)" || { echo "SKIP: $why"; exit 77; }
 package="$MAVERICKS_ROOT/build/package-pkg.sh"
 prefix=/usr/local/mavergreen/python315
 up="$(tr -d '[:space:]' < "$MAVERICKS_ROOT/UPSTREAM_VERSION")"
@@ -24,12 +25,17 @@ upd_id="$(sh "$SHIPYARD_SCRIPTS/product-name.sh" updater-bundle-id "$short")"
 feed="$(sh "$SHIPYARD_SCRIPTS/product-name.sh" feed "$short")"
 upd_rel="$(sh "$SHIPYARD_SCRIPTS/product-name.sh" updater-app "$short")"
 label="$(sh "$SHIPYARD_SCRIPTS/product-name.sh" agent-label "$short")"
-py_toolchain "$(uname -m)" > /dev/null
+py_toolchain x86_64 > /dev/null
+STEVEDORE="$(sh "$SHIPYARD_SCRIPTS/fetch_stevedore.sh")" || { echo "FAIL could not fetch stevedore"; exit 1; }
+export STEVEDORE
+bsdtar="$(command -v bsdtar || true)"
+[ -n "$bsdtar" ] || [ "$(uname -s)" != Darwin ] || bsdtar=tar
+[ -n "$bsdtar" ] || { echo "SKIP: no bsdtar (on Debian and Ubuntu: apt-get install libarchive-tools)"; exit 77; }
 mkdir -p "$(py_build_root)"
 t="$(mktemp -d "$(py_build_root)/package-test.XXXXXX")"
 trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL $*"; exit 1; }
-PB=/usr/libexec/PlistBuddy
+mf() { sh "$SHIPYARD_SCRIPTS/pkg_read.sh" plist "$t/x" "$1"; }
 
 printf '\317\372\355\376\007\000\000\001\003\000\000\000\002\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' > "$t/x86_64-header"
 printf '\317\372\355\376\014\000\000\001\000\000\000\000\002\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000\000' > "$t/arm64-header"
@@ -83,10 +89,10 @@ EOF
 
 expand() {
   rm -rf "$t/x" "$t/root" "$t/scripts"
-  pkgutil --expand "$1" "$t/x" || fail "pkgutil could not expand $1"
+  sh "$SHIPYARD_SCRIPTS/pkg_read.sh" expand "$1" "$t/x" || fail "pkg_read.sh could not expand $1"
   mkdir -p "$t/root" "$t/scripts"
-  for c in "$t/x"/*.pkg; do
-    tar -xf "$c/Payload" -C "$t/root" || fail "could not read $c/Payload"
+  for c in dev.mavergreen.base "$id"; do
+    sh "$SHIPYARD_SCRIPTS/pkg_read.sh" payload "$t/x" "$c" "$t/root" || fail "could not read $c's Payload"
   done
   for c in "$t/x"/*.pkg; do
     if [ "$(sed -n 's/.*<pkg-info[^>]* identifier="\([^"]*\)".*/\1/p' "$c/PackageInfo")" = "$id" ]; then
@@ -112,12 +118,13 @@ check_pkg() {
   [ -z "$stray" ] || fail "the payload installs outside $prefix and the updater: $stray"
   grep -q "^$upd_rel/Contents/Info.plist$" "$t/files" || fail "the payload has no $upd_rel"
   m="$t/root$prefix/mavergreen.plist"
-  [ "$("$PB" -c 'Print :identifier' "$m")" = "$id" ] || fail "manifest identifier is not $id"
-  [ "$("$PB" -c 'Print :product' "$m")" = "$short" ] || fail "manifest product is not $short"
-  [ "$("$PB" -c 'Print :group' "$m")" = python ] || fail "manifest group is not python"
-  [ "$("$PB" -c 'Print :line' "$m")" = "$nodot" ] || fail "manifest line is not $nodot"
-  [ "$("$PB" -c 'Print :version' "$m")" = "$V" ] || fail "manifest version is not $V"
-  [ "$("$PB" -c 'Print :appcast' "$m")" = "$feed" ] || fail "manifest appcast is not $feed"
+  [ -f "$m" ] || fail "the payload has no $prefix/mavergreen.plist"
+  [ "$(mf identifier)" = "$id" ] || fail "manifest identifier is not $id"
+  [ "$(mf product)" = "$short" ] || fail "manifest product is not $short"
+  [ "$(mf group)" = python ] || fail "manifest group is not python"
+  [ "$(mf line)" = "$nodot" ] || fail "manifest line is not $nodot"
+  [ "$(mf version)" = "$V" ] || fail "manifest version is not $V"
+  [ "$(mf appcast)" = "$feed" ] || fail "manifest appcast is not $feed"
   for p in "bin/idle3" "bin/idle$ver" "$lib/idlelib" "$lib/tkinter" "$lib/turtledemo" "$lib/test"; do
     [ ! -e "$t/root$prefix/$p" ] && [ ! -L "$t/root$prefix/$p" ] || fail "the payload ships $p, which phase 1 prunes"
   done
@@ -137,7 +144,7 @@ check_pkg() {
   grep -qx "\./$lib/test/" "$t/tests-list" || fail "$tests lacks ./$lib/test/: $(head -3 "$t/tests-list")"
   grep -v "^\./$lib/test/" "$t/tests-list" | grep -q . && fail "$tests carries more than ./$lib/test/: $(grep -v "^\./$lib/test/" "$t/tests-list" | head -3)"
   sed 's|/$||' "$t/tests-list" | LC_ALL=C sort -c || fail "$tests is not in sorted order"
-  tar -tvzf "$tests" | awk '$3 != "root" || $4 != "wheel" { print; exit 1 }' > "$t/o" \
+  "$bsdtar" -tvzf "$tests" | awk '$3 != "root" || $4 != "wheel" { print; exit 1 }' > "$t/o" \
     || fail "$tests has an entry not owned by root:wheel: $(cat "$t/o")"
   grep -q __pycache__ "$t/tests-list" && fail "$tests carries bytecode"
   :
@@ -204,10 +211,11 @@ fi
 app="${PY_UPDATER_APP:-}"
 if [ -z "$app" ]; then
   app="$t/real-upd/$short-updater.app"
-  sh "$MAVERICKS_ROOT/build/build-updater.sh" --arch "$(uname -m)" --out "$app" > "$t/o" 2>&1 \
+  sh "$MAVERICKS_ROOT/build/build-updater.sh" --arch x86_64 --arch arm64 --out "$app" > "$t/o" 2>&1 \
     || fail "build-updater failed: $(cat "$t/o")"
 fi
-RV="$("$PB" -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")"
+RV="$(tr -d '\n' < "$app/Contents/Info.plist" | sed -n 's|.*<key>CFBundleShortVersionString</key>[[:space:]]*<string>\([^<]*\)</string>.*|\1|p')"
+[ -n "$RV" ] || fail "$app has no CFBundleShortVersionString"
 mkdir -p "$t/dist"
 sh "$package" --stage "$PY_STAGE" --updater-app "$app" --version "$RV" --out "$t/dist" > "$t/o" 2>&1 \
   || fail "package-pkg failed on $PY_STAGE: $(cat "$t/o")"
@@ -228,8 +236,8 @@ else
   [ -f "$t/root$prefix/$lib/build-details.json" ] && [ ! -L "$t/root$prefix/$lib/build-details.json" ] \
     || fail "a single-arch tree lost its own build-details.json"
 fi
-case " $archs " in
-  *" $(uname -m) "*)
+case "$(uname -s) $archs " in
+  "Darwin "*" $hwarch "*)
     out="$("$t/root/usr/local/mavergreen/bin/python3-$nodot" -c 'import sqlite3, lzma, ctypes, sys
 try:
     import tkinter

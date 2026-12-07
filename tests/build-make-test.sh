@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- build-make.sh gets clang22 from a pkg, and make is read as Mach-O
+# platform: host-agnostic
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 MAVERICKS_ROOT="$(cd "$here/.." && pwd)"; export MAVERICKS_ROOT
@@ -9,7 +9,7 @@ trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL: $*"; exit 1; }
 
 arch="$(uname -m)"
-why="$(py_toolchain_can_build "$arch")" || { echo "SKIP: $why"; exit 77; }
+why="$(py_toolchain_can_build x86_64)" || { echo "SKIP: $why"; exit 77; }
 v="$(sed -n 's/^VERSION=//p' "$MAVERICKS_ROOT/components/make/version" | tr -d '[:space:]')"
 
 make="$(sh "$MAVERICKS_ROOT/build/build-make.sh" 2>"$t/err")" || { tail -30 "$t/err"; fail "build-make.sh exited non-zero"; }
@@ -17,6 +17,7 @@ make="$(sh "$MAVERICKS_ROOT/build/build-make.sh" 2>"$t/err")" || { tail -30 "$t/
 got="$("$make" --version | sed -n 1p)"
 [ "$got" = "GNU Make $v" ] || fail "make --version says '$got', not 'GNU Make $v'"
 
+if [ "$(uname -s)" = Darwin ]; then
 py_toolchain "$arch" >/dev/null
 slices="$(LIPO="$CLANG22_BIN/llvm-lipo" OTOOL="$CLANG22_BIN/llvm-otool" sh "$SHIPYARD_SCRIPTS/macho-slices.sh" "$make")" \
   || fail "macho-slices.sh could not read $make"
@@ -25,6 +26,7 @@ deps="$("$CLANG22_BIN/llvm-otool" -L "$make" | sed 1d | awk '{print $1}')"
 for d in $deps; do
   case "$d" in /usr/lib/*) ;; *) fail "$make links $d" ;; esac
 done
+fi
 
 mkdir -p "$t/proj"
 printf 'all: out.txt\nout.txt: in.txt\n\tcp in.txt $@\n' > "$t/proj/Makefile"

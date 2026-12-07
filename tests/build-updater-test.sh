@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- build/build-updater.sh builds a Cocoa app
+# platform: host-agnostic
 #   usage: tests/build-updater-test.sh
 #          A toolchain that cannot be had stops build/build-updater.sh before CMake runs, even when the
 #          caller's environment still holds another toolchain's CLANG22_BIN; and the host's own arch
@@ -13,6 +13,7 @@ t="$(mktemp -d "$(py_build_root)/updater-test.XXXXXX")"
 trap 'rm -rf "$t"' EXIT
 fail() { echo "FAIL $*"; exit 1; }
 arch="$(uname -m)"
+why="$(py_toolchain_can_build "$arch")" || { echo "SKIP: $why"; exit 77; }
 py_toolchain "$arch" > /dev/null
 
 mkdir -p "$t/repo"

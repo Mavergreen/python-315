@@ -1,8 +1,9 @@
 #!/bin/sh
-# platform: macOS-only -- reads the stage's Mach-O with clang22's llvm tools, and runs it
+# platform: host-agnostic
 #   usage: PY_STAGE=DIR tests/smoke-test.sh
 #          Checks the python315 tree build-python.sh staged under DIR. Exits 77 when PY_STAGE is unset, and
-#          when this host cannot execute the stage's arch (after its static checks pass).
+#          when this host cannot execute the stage's arch natively (after its static checks pass): on
+#          Linux, never; on a Mac, the arch its hardware says (hw.optional.arm64), never Rosetta's.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 MAVERICKS_ROOT="$(cd "$here/.." && pwd)"; export MAVERICKS_ROOT
@@ -15,7 +16,7 @@ py="$prefix/bin/python3.15"
 [ -x "$py" ] || fail "no $py"
 t="$(mktemp -d "${TMPDIR:-/tmp}/smoke-test.XXXXXX")"
 trap 'rm -rf "$t"' EXIT
-py_toolchain "$(uname -m)" >/dev/null
+py_toolchain x86_64 >/dev/null
 B="$CLANG22_BIN"
 
 archs="$("$B/llvm-lipo" -info "$py" | sed -n 's/.*: //p' | xargs)" || fail "llvm-lipo cannot read $py"
@@ -31,7 +32,10 @@ MAVERICKS_ALLOW_ARCHS="$archs" MAVERICKS_DEVIATIONS_ROOT="$MAVERICKS_ROOT" \
     tail -40 "$t/guard.log"; fail "the compat guard refused the stage"; }
 
 : > "$t/leaks"; : > "$t/names"; : > "$t/unsigned"
-host="$(uname -m)"
+host=none
+if [ "$(uname -s)" = Darwin ]; then
+  if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then host=arm64; else host=x86_64; fi
+fi
 signed=0
 check_arm64_signature() {
   _info="$("$B/llvm-lipo" -info "$1")" || fail "llvm-lipo cannot read $1"
@@ -44,6 +48,7 @@ check_arm64_signature() {
   signed=$((signed + 1))
   "$B/llvm-otool" -l "$_slice" | grep -q 'cmd LC_CODE_SIGNATURE$' || echo "$1: no LC_CODE_SIGNATURE" >> "$t/unsigned"
   if [ "$host" = arm64 ] && [ -x /usr/bin/codesign ]; then
+    # platform: guarded macOS-only call -- inside the [ -x /usr/bin/codesign ] test above
     /usr/bin/codesign --verify -a arm64 "$1" 2>> "$t/unsigned" || echo "$1: codesign --verify failed" >> "$t/unsigned"
   fi
 }

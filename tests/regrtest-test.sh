@@ -38,6 +38,17 @@ says '^PASS: regrtest (stage): 5 failing tests' "exact match"
 rc=0; (REGRTEST_JOBS=lots run "$fx/failure.log" 2) || rc=$?
 [ "$rc" -eq 2 ] || { echo "FAIL REGRTEST_JOBS=lots exited $rc, not 2"; exit 1; }
 
+cp "$all" "$t/known"
+printf '%s\n' '# the subset' test_pkgutil 'test_crashy  # and a crash' > "$t/subset"
+if (REGRTEST_TESTS="$t/subset" run "$fx/success.log" 0); then echo "FAIL a subset whose listed tests passed passed"; exit 1; fi
+[ "$(cat "$t/args")" = "-m test -j0 -W --timeout 600 -uall,-network,-gui,-audio,-largefile test_crashy test_pkgutil" ] || {
+  echo "FAIL REGRTEST_TESTS ran the suite as: $(cat "$t/args")"; exit 1; }
+says 'did not fail: test_crashy test_pkgutil.PkgutilTests.test_name_resolution$' "subset: only the subset's listings count"
+printf '\n' > "$t/subset"
+rc=0; (REGRTEST_TESTS="$t/subset" run "$fx/success.log" 0) || rc=$?
+[ "$rc" -eq 1 ] || { echo "FAIL an empty REGRTEST_TESTS exited $rc, not 1"; exit 1; }
+says 'names no test module' "empty subset"
+
 grep -v test_name_resolution "$all" > "$t/known"
 if run "$fx/failure.log" 2; then echo "FAIL an unlisted failure passed"; exit 1; fi
 says 'does not list: test_pkgutil.PkgutilTests.test_name_resolution$' "unlisted failure"

@@ -1,7 +1,8 @@
 #!/bin/sh
-# platform: macOS-only -- build-python.sh gets clang22 and Recaulk from pkgs
+# platform: host-agnostic
 #   usage: tests/contamination-test.sh
-#          Builds every arch this host can (its own, then x86_64 cross from an arm64 host) from a PATH
+#          Builds every arch this host can (on a Mac its own, then x86_64 cross from an arm64 host; on
+#          Linux both, cross, with build/build-host-python.sh's python3.15) from a PATH
 #          and environment that point at /opt/pkg, and checks each stage. Exits 0 when every arch it
 #          could build passed, 77 when it could build none.
 set -eu
@@ -43,20 +44,33 @@ foreign_flag_paths() {
   done
 }
 
-host="$(uname -m)"
-case "$host" in x86_64) other=arm64 ;; *) other=x86_64 ;; esac
 ran=""; skipped=""; build_python=""
-for arch in "$host" "$other"; do
+if [ "$(uname -s)" = Darwin ]; then
+  host="$(uname -m)"
+  case "$host" in x86_64) other=arm64 ;; *) other=x86_64 ;; esac
+else
+  host=none; set -- x86_64 arm64
+  if why="$(py_toolchain_can_build x86_64)"; then
+    arch=host-python
+    echo "building a Linux python3.15 to run the cross builds"
+    build_python="$(sh "$MAVERICKS_ROOT/build/build-host-python.sh" --out "$t/host-python" 2> "$t/host-python.log")" ||
+      { tail -40 "$t/host-python.log"; fail "build-host-python.sh exited non-zero"; }
+  fi
+fi
+[ "$host" = none ] || set -- "$host" "$other"
+
+for arch in "$@"; do
   if ! why="$(py_toolchain_can_build "$arch")"; then
     echo "SKIP $arch: $why"; skipped="$skipped $arch"; continue
   fi
-  if [ "$arch" != "$host" ] && [ "$arch" != x86_64 ]; then
+  if [ "$host" != none ] && [ "$arch" != "$host" ] && [ "$arch" != x86_64 ]; then
     echo "SKIP $arch: only x86_64 cross-builds; $arch builds natively on a $arch Mac"; skipped="$skipped $arch"; continue
   fi
   if [ "$arch" != "$host" ] && [ -z "$build_python" ]; then
     echo "SKIP $arch: a cross build needs the $host build's python3.15"; skipped="$skipped $arch"; continue
   fi
   stage="$t/stage-$arch"
+  echo "building $arch from a contaminated environment"
   PATH="$t/decoy:$PATH" PKG_CONFIG=pkg-config PKG_CONFIG_PATH=/opt/pkg/lib/pkgconfig \
     CPPFLAGS=-I/opt/pkg/include CFLAGS=-I/opt/pkg/include LDFLAGS=-L/opt/pkg/lib CPATH=/opt/pkg/include \
     LIBRARY_PATH=/opt/pkg/lib \
@@ -74,7 +88,8 @@ for arch in "$host" "$other"; do
   [ ! -s "$t/grep.err" ] || fail "could not scan the stage's files: $(cat "$t/grep.err")"
   [ ! -s "$t/hostpaths" ] ||
     fail "installed files, text or Mach-O, name the build root, \$HOME, Library/Caches or /var/folders: $(tr '\n' ' ' < "$t/hostpaths")"
-  find "$prefix" -type f -exec grep -l -F /usr/local/mavergreen/python315 {} + 2>/dev/null > "$t/control"
+  # platform: GNU find exits non-zero when any grep it ran matched nothing; BSD find does not
+  find "$prefix" -type f -exec grep -l -F /usr/local/mavergreen/python315 {} + 2>/dev/null > "$t/control" || true
   grep -q _sysconfigdata_ "$t/control" && grep -q 'bin/python3\.15$' "$t/control" ||
     fail "the scan cannot find even the prefix in _sysconfigdata and python3.15"
   leaks="$(grep -r -l -e /opt/pkg "$stage" || true)"
