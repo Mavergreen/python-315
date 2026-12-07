@@ -31,7 +31,7 @@ MAVERICKS_ALLOW_ARCHS="$archs" MAVERICKS_DEVIATIONS_ROOT="$MAVERICKS_ROOT" \
   sh "$SHIPYARD_SCRIPTS/assert_binary_compatible.sh" $(cat "$t/macho") > "$t/guard.log" 2>&1 || {
     tail -40 "$t/guard.log"; fail "the compat guard refused the stage"; }
 
-: > "$t/leaks"; : > "$t/names"; : > "$t/unsigned"
+: > "$t/leaks"; : > "$t/names"; : > "$t/unsigned"; : > "$t/recaulk"
 host=none
 if [ "$(uname -s)" = Darwin ]; then
   if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then host=arm64; else host=x86_64; fi
@@ -63,7 +63,14 @@ while read -r f; do
     $1 == "name" && c ~ /^LC_(ID|LOAD|LOAD_WEAK|REEXPORT|LAZY_LOAD|LOAD_UPWARD)_DYLIB$/ { print f ": " c " " $2 }
     $1 == "path" && c == "LC_RPATH" { print f ": " c " " $2 }' "$t/lc" >> "$t/names"
   check_arm64_signature "$f"
+  case " $archs " in
+    *" x86_64 "*)
+      "$B/llvm-nm" -u --arch=x86_64 "$f" 2>/dev/null | grep -E '^ *U? *___recaulk_' | sed "s|^ *U* *|$f: |" >> "$t/recaulk" || true ;;
+  esac
 done < "$t/macho"
+# spec: https://github.com/Mavergreen/recaulk#readme (building a dylib) -- each image links librecaulk.a and hides its ___recaulk_ names, so an image that
+#       calls one (a header renames fma to ___recaulk_fma) and does not link it fails to load on 10.9
+[ ! -s "$t/recaulk" ] || { cat "$t/recaulk"; fail "an x86_64 image calls a Recaulk name it does not define; link librecaulk.a into it"; }
 [ ! -s "$t/leaks" ] || { cat "$t/leaks"; fail "a Mach-O names a contaminating prefix"; }
 grep -q 'LC_LOAD_DYLIB /usr/lib/libSystem.B.dylib$' "$t/names" || fail "the load-command scan found no libSystem"
 fallback="/usr/local/mavergreen/python315/lib"
@@ -82,7 +89,7 @@ case " $archs " in
     [ "$signed" -gt 0 ] || fail "the signature check found no arm64 executable or library"
     sigs=", $signed arm64 ad-hoc signatures" ;;
 esac
-echo "PASS static: $(wc -l < "$t/macho" | tr -d ' ') Mach-O files ($archs): compat guard, no contaminating prefix, relative install names, no C++ runtime$sigs"
+echo "PASS static: $(wc -l < "$t/macho" | tr -d ' ') Mach-O files ($archs): compat guard, no contaminating prefix, relative install names, no C++ runtime, no unresolved Recaulk name$sigs"
 
 case " $archs " in
   *" $host "*) ;;

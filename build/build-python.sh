@@ -84,6 +84,9 @@ if [ "$arch" = x86_64 ]; then
   cppflags="$cppflags -isystem $RECAULK_INCLUDE"
   ldflags="$ldflags -Wl,-dead_strip_dylibs -Wl,-unexported_symbol,___recaulk_*"
   libs="$RECAULK_LIB -framework CoreFoundation -framework Security -framework CoreServices -framework IOKit -lobjc"
+  # spec: https://github.com/Mavergreen/recaulk#readme (building a dylib) -- every image that compiles against its headers links librecaulk.a and hides its
+  #       ___recaulk_ names; CPython links shared modules with LDFLAGS but not LIBS, so the modules get it here
+  ldflags="$ldflags $libs"
 fi
 
 srcrel="../${src#"$work"/}"
