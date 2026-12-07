@@ -1,6 +1,6 @@
 #!/bin/sh
-# platform: macOS-only -- lipo-merge-tree.sh lipos the slices; the merged python3.15 compiles the library
-#   usage: build/merge.sh --x86_64 STAGE --arm64 STAGE --out STAGE
+# platform: host-agnostic
+#   usage: build/merge.sh --x86_64 STAGE --arm64 STAGE --out STAGE [--compile-python PATH]
 #          Merges an x86_64 and an arm64 stage from build/build-python.sh into one universal stage at OUT,
 #          which must not exist, with shipyard's lipo-merge-tree.sh --require-archs "x86_64 arm64" and
 #          clang22's llvm-lipo as lipo. In the merged tree:
@@ -11,22 +11,25 @@
 #          - the _sysconfig_vars JSON, build-details.json and config-3.15-darwin/Makefile are
 #            <file>.x86_64 and <file>.arm64, with no plain name; lib/python3.15/mavergreen-arch-files.txt
 #            lists the plain names, relative to the prefix, for build/link-arch-files.sh;
-#          - the library's .pyc files are checked-hash, compiled by the merged python3.15 as make install
-#            compiles them; the slices' own are discarded, after checking both have the same ones.
+#          - the library's .pyc files are checked-hash, compiled as make install compiles them by the
+#            merged python3.15, or by --compile-python, a python3.15 of the same version that runs on a
+#            host that cannot run the merged one (Linux); the slices' own are discarded, after checking
+#            both have the same ones.
 #          Any other non-Mach-O file that differs between the slices fails the merge, naming it.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 MAVERICKS_ROOT="$(cd "$here/.." && pwd)"; export MAVERICKS_ROOT
 . "$here/toolchain.sh"
 
-usage() { echo "usage: build/merge.sh --x86_64 STAGE --arm64 STAGE --out STAGE" >&2; exit 2; }
+usage() { echo "usage: build/merge.sh --x86_64 STAGE --arm64 STAGE --out STAGE [--compile-python PATH]" >&2; exit 2; }
 die() { echo "merge: $*" >&2; exit 1; }
-x=""; a=""; out=""
+x=""; a=""; out=""; cpy=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --x86_64) [ "$#" -ge 2 ] || usage; x=$2; shift 2 ;;
     --arm64) [ "$#" -ge 2 ] || usage; a=$2; shift 2 ;;
     --out) [ "$#" -ge 2 ] || usage; out=$2; shift 2 ;;
+    --compile-python) [ "$#" -ge 2 ] || usage; cpy=$2; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -53,7 +56,7 @@ for f in $arch_files; do
   for s in "$x" "$a"; do [ -f "$s$prefix/$f" ] || die "$s has no $prefix/$f"; done
 done
 
-py_toolchain "$(uname -m)" > /dev/null
+py_toolchain x86_64 > /dev/null
 mkdir -p "$(py_build_root)"
 work="$(mktemp -d "$(py_build_root)/merge.XXXXXX")"
 made=""
@@ -96,7 +99,7 @@ PATH="$work/bin:$PATH" sh "$SHIPYARD_SCRIPTS/lipo-merge-tree.sh" --a "$work/x86_
     "mavergreen-arch-files.txt lists may differ between the slices"
 
 compile() {
-  env -i HOME="$work" PATH=/usr/bin:/bin "$out$prefix/bin/python$ver" -I -m compileall -q -j0 -o 0 -o 1 -o 2 \
+  env -i HOME="$work" PATH=/usr/bin:/bin "${cpy:-$out$prefix/bin/python$ver}" -I -m compileall -q -j0 -o 0 -o 1 -o 2 \
     --invalidation-mode checked-hash -f "$@" > "$work/compileall.log" 2>&1 || {
     tail -20 "$work/compileall.log" >&2; die "the merged python$ver could not compile its library"; }
 }

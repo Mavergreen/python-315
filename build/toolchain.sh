@@ -1,10 +1,11 @@
-# platform: macOS-only -- fetch_product_pkg.sh expands the clang22 and Recaulk pkgs with pkgutil
+# platform: host-agnostic
 #   usage: . build/toolchain.sh; py_toolchain x86_64|arm64
 #          Exports CC, CXX, AR, RANLIB, NM, CLANG22, CLANG22_BIN, SDKROOT and MACOSX_DEPLOYMENT_TARGET
 #          (10.9 or 11.0) for one arch; for x86_64 also RECAULK_LIB (the pinned librecaulk.a) and
 #          RECAULK_INCLUDE, and for arm64 unsets them. clang22 is the release components/clang22/version
 #          pins: on Mac OS X 10.9 the installed /usr/local/mavergreen/clang22, which must be that
-#          release; elsewhere the clang22-cross pkg, extracted under the build root. CC never reads the
+#          release; elsewhere whatever shipyard's fetch_clang22.sh gives for this host (on x86_64 Linux
+#          the release's Linux archive, on a modern Mac the clang22-cross pkg). CC never reads the
 #          driver's .cfg: target, SDK (shipyard's fetch_sdk.sh pin) and linker (lld) are all explicit.
 #          Recaulk is the release components/recaulk/version pins, extracted on every host.
 #          py_toolchain_can_build ARCH prints why and returns 1 when this host cannot build ARCH.
@@ -18,11 +19,17 @@ py_pin() { tr -d '[:space:]' < "$MAVERICKS_ROOT/components/$1/version"; }
 py_host_is_109() { [ "$(uname -s)" = Darwin ] && [ "$(uname -r | cut -d. -f1)" = 13 ]; }
 
 py_toolchain_can_build() {
-  if [ "$(uname -s)" != Darwin ]; then
-    echo "clang22 and Recaulk arrive as pkgs, which only macOS can expand"; return 1
-  fi
+  case "$(uname -s)" in
+    Darwin) ;;
+    Linux) [ "$(uname -m)" = x86_64 ] || { echo "clang22's Linux archive is x86_64 only"; return 1; } ;;
+    *) echo "clang22 ships for Linux and macOS only"; return 1 ;;
+  esac
   case "${1:-}" in
-    x86_64) return 0 ;;
+    x86_64)
+      if py_host_is_109 && [ ! -x /usr/local/mavergreen/clang22/bin/clang ]; then
+        echo "no clang22 is installed at /usr/local/mavergreen/clang22, which a build on Mac OS X 10.9 uses"; return 1
+      fi
+      return 0 ;;
     arm64)
       if py_host_is_109; then
         echo "clang22 on Mac OS X 10.9 has no AArch64 backend, so arm64 builds on a modern Mac"; return 1
@@ -64,9 +71,8 @@ py_toolchain() {
       echo "py_toolchain: the installed clang22 is ${_pt_have:-of unknown version}, but components/clang22/version pins $_pt_want; install clang22 $_pt_want or move the pin" >&2
       return 1; }
   else
-    CLANG22="$(py_build_root)/toolchain/clang22-cross-$_pt_want"
-    py_fetch_pkg clang22-cross "$_pt_want" "$CLANG22" "mavericks-clang-22-cross-$_pt_want.pkg" || {
-      echo "py_toolchain: could not fetch clang22-cross $_pt_want" >&2; return 1; }
+    CLANG22="$(sh "$SHIPYARD_SCRIPTS/fetch_clang22.sh" "$MAVERICKS_ROOT/components/clang22")" && [ -n "$CLANG22" ] || {
+      echo "py_toolchain: could not fetch clang22 $_pt_want" >&2; return 1; }
   fi
   CLANG22_BIN="$CLANG22/bin"
   if [ "$1" = arm64 ]; then

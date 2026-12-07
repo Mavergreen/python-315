@@ -1,11 +1,11 @@
 #!/bin/sh
-# platform: macOS-only -- build/toolchain.sh gets clang22 and Recaulk from pkgs
+# platform: host-agnostic
 #   usage: build/build-python.sh --arch x86_64|arm64 [--build-python PATH] --stage DIR
 #          Builds CPython (UPSTREAM_VERSION) for one arch with py_toolchain's clang22, the static deps from
 #          build-deps.sh and, for x86_64, Recaulk, every step in a hermetic environment, and installs it
 #          to DIR/usr/local/mavergreen/python315 with install names relative to the tree. An arch other
-#          than this host's is a cross build and needs --build-python: a python3.15 of the same version
-#          that runs here; only x86_64 cross-builds. Debug info names sources and objects relative to the
+#          than this host's, and every arch on Linux, is a cross build and needs --build-python: a python3.15 of
+#          the same version that runs here (build/build-host-python.sh makes one). Debug info names sources and objects relative to the
 #          work directory (-ffile-prefix-map, -oso_prefix), and build/rewrite-config.sh rewrites the
 #          installed build configuration, so no installed file names a build-host path. Works in a fresh
 #          $MAVERICKS_BUILD_ROOT/python-315/cpython-<arch>.XXXXXX, kept only on failure.
@@ -32,14 +32,19 @@ case "$stage" in /*) ;; *) stage="$(pwd)/$stage" ;; esac
 
 prefix=/usr/local/mavergreen/python315
 host_arch="$(uname -m)"
-build="$(printf '%s' "$host_arch" | sed 's/^arm64$/aarch64/')-apple-darwin$(uname -r)"
+case "$(uname -s)" in
+  Darwin) build="$(printf '%s' "$host_arch" | sed 's/^arm64$/aarch64/')-apple-darwin$(uname -r)" ;;
+  *) build="$host_arch-pc-linux-gnu"; host_arch=none ;;
+esac
 cross=""
 regen="PYTHON_FOR_REGEN=/usr/bin/false"
 if [ "$arch" = "$host_arch" ]; then
   host="$build"
 else
-  [ "$arch" = x86_64 ] || die "--arch $arch on this $host_arch host: only x86_64 cross-builds (configure's run-test answers below were measured for it); build $arch on a $arch Mac"
-  host=x86_64-apple-darwin13
+  case "$arch" in
+    x86_64) host=x86_64-apple-darwin13 ;;
+    arm64) host=aarch64-apple-darwin20 ;;
+  esac
   [ -n "$build_python" ] || die "--arch $arch on this $host_arch host is a cross build, which needs --build-python"
   case "$build_python" in /*) ;; *) build_python="$(pwd)/$build_python" ;; esac
   [ -x "$build_python" ] || die "--build-python $build_python is not an executable"
@@ -56,7 +61,7 @@ fi
 
 py_toolchain "$arch"
 make="$(sh "$here/build-make.sh")"
-jobs="$(sysctl -n hw.ncpu 2>/dev/null || echo 4)"
+jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
 mkdir -p "$(py_build_root)"
 work="$(mktemp -d "$(py_build_root)/cpython-$arch.XXXXXX")"
 mkdir -p "$work/build/Modules"
@@ -126,8 +131,10 @@ done
 if [ "$arch" = arm64 ] && [ -x /usr/bin/codesign ]; then
   find "$tree" -type f -exec /usr/bin/file {} + | sed -n 's/: *Mach-O.*//p' | while read -r f; do
     "$CLANG22_BIN/llvm-otool" -hv "$f" | grep -q -E 'EXECUTE|DYLIB|BUNDLE' || continue
+    # platform: guarded macOS-only call -- inside the [ -x /usr/bin/codesign ] test above
     /usr/bin/codesign --verify -a arm64 "$f" 2>/dev/null && continue
     echo "build-python: re-signing $f ad hoc: its signature did not survive the install-name rewrite" >&2
+    # platform: guarded macOS-only call -- inside the [ -x /usr/bin/codesign ] test above
     /usr/bin/codesign --force --sign - -a arm64 "$f"
   done
 fi

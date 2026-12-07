@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- build/toolchain.sh gets clang22 and Recaulk from pkgs
+# platform: host-agnostic
 #   usage: build/build-deps.sh --arch x86_64|arm64 --out DIR
 #          Builds static SQLite, liblzma and libzstd for one arch with py_toolchain's clang22, SDK and
 #          deployment target, from sources build/fetch-ingredient.sh verified. Replaces DIR/include with
@@ -31,7 +31,10 @@ case "$arch" in
   x86_64) host=x86_64-apple-darwin13 ;;
   arm64) host=aarch64-apple-darwin20 ;;
 esac
-build="$(uname -m | sed 's/^arm64$/aarch64/')-apple-darwin$(uname -r)"
+case "$(uname -s)" in
+  Darwin) build="$(uname -m | sed 's/^arm64$/aarch64/')-apple-darwin$(uname -r)" ;;
+  *) build="$(uname -m)-pc-linux-gnu" ;;
+esac
 
 mkdir -p "$(py_build_root)"
 work="$(mktemp -d "$(py_build_root)/deps-$arch.XXXXXX")"

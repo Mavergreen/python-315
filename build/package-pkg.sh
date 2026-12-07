@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- pkgbuild and productbuild, through shipyard's build_component_pkg.sh and set_install_floor.sh
+# platform: host-agnostic
 #   usage: build/package-pkg.sh --stage STAGE --updater-app APP --version V --out DIR
 #          Packages the tree at STAGE/usr/local/mavergreen/python315 (from build/build-python.sh, or
 #          universal from build/merge.sh) and APP (build/build-updater.sh) as DIR/python-V.pkg: the
@@ -45,11 +45,11 @@ case "$V" in
   "$staged"-mavericks.[1-9]*) ;;
   *) die "--version $V is not the stage's CPython ${staged:-(unknown)} with a -mavericks.N" ;;
 esac
-updv="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist" 2>/dev/null)" \
-  || die "$app has no Contents/Info.plist with a CFBundleShortVersionString"
+updv="$(tr -d '\n' < "$app/Contents/Info.plist" | sed -n 's|.*<key>CFBundleShortVersionString</key>[[:space:]]*<string>\([^<]*\)</string>.*|\1|p')"
+[ -n "$updv" ] || die "$app has no Contents/Info.plist with a CFBundleShortVersionString"
 [ "$updv" = "$V" ] || die "$app is version $updv, not $V"
 
-py_toolchain "$(uname -m)" > /dev/null
+py_toolchain x86_64 > /dev/null
 archs_of() { echo $("$CLANG22_BIN/llvm-lipo" -info "$1" | sed -n 's/.*: //p'); }
 pyarchs="$(archs_of "$tree/bin/python$ver")"
 updarchs="$(archs_of "$app/Contents/MacOS/$short-updater")"
@@ -74,6 +74,10 @@ mkdir -p "${dest%/*}" "$work/scripts" "$work/resources" "$work/component"
 COPYFILE_DISABLE=1 cp -Rp "$tree" "$dest"
 find "$root" -name '._*' -exec rm -f {} + 2>/dev/null || true
 
+# platform: only bsdtar reads an mtree spec; it is macOS's tar, and Linux's libarchive-tools
+bsdtar="$(command -v bsdtar || true)"
+[ -n "$bsdtar" ] || [ "$(uname -s)" != Darwin ] || bsdtar=tar
+[ -n "$bsdtar" ] || die "no bsdtar (on Debian and Ubuntu: apt-get install libarchive-tools)"
 when="${SOURCE_DATE_EPOCH:-0}"
 case "$when" in ''|*[!0-9]*) die "SOURCE_DATE_EPOCH is '$when', not a count of seconds" ;; esac
 ( cd "$dest" && find "$lib/test" -name __pycache__ -prune -o -print | LC_ALL=C sort ) > "$work/tests.list"
@@ -88,7 +92,7 @@ case "$when" in ''|*[!0-9]*) die "SOURCE_DATE_EPOCH is '$when', not a count of s
     echo "./$f $m uid=0 gid=0 uname=root gname=wheel time=$when.0"
   done < "$work/tests.list"
 } > "$work/tests.mtree"
-( cd "$dest" && tar -cf - --format ustar "@$work/tests.mtree" ) | gzip -n -9 > "$work/tests.tar.gz"
+( cd "$dest" && "$bsdtar" -cf - --format ustar "@$work/tests.mtree" ) | gzip -n -9 > "$work/tests.tar.gz"
 [ "$(tar -tzf "$work/tests.tar.gz" | wc -l)" -eq "$(wc -l < "$work/tests.list")" ] \
   || die "the tests tarball does not hold the $(wc -l < "$work/tests.list" | tr -d ' ') entries its mtree spec lists"
 rm -rf "$dest/bin/idle3" "$dest/bin/idle$ver" "$dest/$lib/idlelib" "$dest/$lib/tkinter" \

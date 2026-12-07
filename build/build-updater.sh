@@ -1,5 +1,5 @@
 #!/bin/sh
-# platform: macOS-only -- builds a Cocoa app against the macOS SDK
+# platform: host-agnostic
 #   usage: build/build-updater.sh --arch x86_64|arm64 [--arch x86_64|arm64] --out APP
 #          Builds the Sparkle updater (CMakeLists.txt) with py_toolchain's clang22 and shipyard's
 #          MavericksToolchain.cmake, one configure per arch (x86_64: 10.9 SDK, minos 10.9; arm64: 11.3
@@ -42,6 +42,7 @@ for a in $archs; do
       -DCMAKE_TOOLCHAIN_FILE="$tc" -DCMAKE_OSX_ARCHITECTURES="$a" \
       -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
       -DCMAKE_OBJC_COMPILER="$CLANG22_BIN/clang" -DCMAKE_OBJC_FLAGS=--no-default-config \
+      -DCMAKE_OBJC_COMPILER_TARGET="$a-apple-macos$MACOSX_DEPLOYMENT_TARGET" \
       -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
     && "$cmake_bin" --build "$work/$a" ) >&2 || die "the $a updater did not build"
 done
@@ -50,7 +51,7 @@ mkdir -p "$(dirname "$out")"
 case "$archs" in
   " x86_64" | " arm64") cp -Rp "$work/${archs# }/$app" "$out" ;;
   *)
-    py_toolchain "$(uname -m)" > /dev/null
+    py_toolchain x86_64 > /dev/null
     mkdir "$work/bin"
     ln -s "$CLANG22_BIN/llvm-lipo" "$work/bin/lipo"
     PATH="$work/bin:$PATH" sh "$SHIPYARD_SCRIPTS/lipo-merge-tree.sh" --a "$work/x86_64/$app" \
