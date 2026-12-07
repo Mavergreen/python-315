@@ -14,8 +14,11 @@ if [ "$1" = -I ]; then
   printf '%s\n%s\n%s\n' "${FAKE_REAL_PREFIX:-/stage/usr/local/mavergreen/python315}" "${FAKE_CONFIG_PREFIX:-/nonexistent/python315}" "$FAKE_CC"
   exit 0
 fi
-printf '%s\n' "$*" > "$FAKE_ARGS"
+printf '%s\n' "$*" >> "$FAKE_ARGS"
 printf '%s\n' "$0" > "$FAKE_ARGS.0"
+case " $* " in
+  *" -j1 "*) [ -z "${FAKE_SERIAL_LOG:-}" ] || { cat "$FAKE_SERIAL_LOG"; exit "$FAKE_SERIAL_RC"; } ;;
+esac
 cat "$FAKE_LOG"
 exit "$FAKE_RC"
 EOF
@@ -48,6 +51,25 @@ printf '\n' > "$t/subset"
 rc=0; (REGRTEST_TESTS="$t/subset" run "$fx/success.log" 0) || rc=$?
 [ "$rc" -eq 1 ] || { echo "FAIL an empty REGRTEST_TESTS exited $rc, not 1"; exit 1; }
 says 'names no test module' "empty subset"
+
+opts="-W --timeout 600 -uall,-network,-gui,-audio,-largefile"
+cp "$all" "$t/known"
+printf '%s\n' '# stall under -j' 'test_multiprocessing_forkserver  # its children' test_asyncio > "$t/serial"
+(REGRTEST_SERIAL="$t/serial" FAKE_SERIAL_LOG="$fx/success.log" FAKE_SERIAL_RC=0 run "$fx/failure.log" 2) ||
+  { echo "FAIL serial: the first pass's failures, the second clean: $(cat "$t/out")"; exit 1; }
+says '^PASS: regrtest (stage): 5 failing tests' "serial: failures from the first pass count"
+[ "$(cat "$t/args")" = "-m test -j0 $opts -x test_asyncio test_multiprocessing_forkserver
+-m test -j1 $opts test_asyncio test_multiprocessing_forkserver" ] || {
+  echo "FAIL serial ran the suite as: $(cat "$t/args")"; exit 1; }
+(REGRTEST_SERIAL="$t/serial" FAKE_SERIAL_LOG="$fx/failure.log" FAKE_SERIAL_RC=2 run "$fx/success.log" 0) ||
+  { echo "FAIL serial: the second pass's failures: $(cat "$t/out")"; exit 1; }
+says '^PASS: regrtest (stage): 5 failing tests' "serial: failures from the second pass count"
+grep -v '^Result:' "$fx/failure.log" > "$t/truncated.log"
+if (REGRTEST_SERIAL="$t/serial" FAKE_SERIAL_LOG="$t/truncated.log" FAKE_SERIAL_RC=2 run "$fx/success.log" 0); then
+  echo "FAIL serial: a second pass with no Result: line passed"; exit 1; fi
+says 'serial pass did not finish' "serial: truncated second pass"
+rc=0; (REGRTEST_SERIAL="$t/serial" REGRTEST_TESTS="$t/serial" run "$fx/success.log" 0) || rc=$?
+[ "$rc" -eq 2 ] || { echo "FAIL REGRTEST_SERIAL with REGRTEST_TESTS exited $rc, not 2"; exit 1; }
 
 grep -v test_name_resolution "$all" > "$t/known"
 if run "$fx/failure.log" 2; then echo "FAIL an unlisted failure passed"; exit 1; fi

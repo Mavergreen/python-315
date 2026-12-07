@@ -1,0 +1,10 @@
+# Test modules the 10.9 guest runs one at a time (tests/regrtest.sh REGRTEST_SERIAL), after the -j2 run.
+# spec: 2026-12-07 runs 47898954259, 47905340485, 47922017019, 47922024112 and 47931352767 -- under -j2 in the
+#       2-vCPU VM these modules' children missed their joins, or a waitpid hung to regrtest's 10-minute
+#       timeout, on old and new pins alike; each passed alone (47916488151)
+test_asyncio
+test_concurrent_futures
+test_multiprocessing_fork
+test_multiprocessing_forkserver
+test_multiprocessing_main_handling
+test_multiprocessing_spawn

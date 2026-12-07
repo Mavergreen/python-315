@@ -284,7 +284,7 @@ jobs:
             PY_STAGE=/ sh tests/family-site-test.sh
             SHIPYARD_SCRIPTS="$PWD/.shipyard-scripts" sh .shipyard-scripts/run-repo-tests.sh
             sudo tar -xzof "dist/python-$PY_VERSION-tests.tar.gz" -C /usr/local/mavergreen/python315
-            sh -c 'REGRTEST_CONTEXT=installed REGRTEST_JOBS=2 sh tests/regrtest.sh /usr/local/mavergreen/python315/bin/python3.15 tests/known-failures/x86_64-10.9.txt; echo $? > regrtest.rc' 2>&1 \
+            sh -c 'REGRTEST_CONTEXT=installed REGRTEST_JOBS=2 REGRTEST_SERIAL=tests/serial-x86_64-10.9.txt sh tests/regrtest.sh /usr/local/mavergreen/python315/bin/python3.15 tests/known-failures/x86_64-10.9.txt; echo $? > regrtest.rc' 2>&1 \
               | tee regrtest-x86_64-10.9.log
             exit "$(cat regrtest.rc)"
       - uses: actions/upload-artifact@v7

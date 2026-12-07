@@ -21,6 +21,9 @@
 #          and only <known-failures-file> lines whose test id is in one of them count.
 #          REGRTEST_JOBS is regrtest's -j, default 0 (CPUs + 2). A guest whose vCPUs are all its host's
 #          has none to spare for that, and its multiprocessing tests miss their timeouts.
+#          REGRTEST_SERIAL names a file of test modules (one per line, # comments allowed) that the -j run
+#          leaves out and a second run then runs one at a time (-j1); the failures of both count. Not with
+#          REGRTEST_TESTS.
 #          Exits 77 when given no arguments.
 set -eu
 fail() { echo "FAIL: $*"; exit 1; }
@@ -92,6 +95,13 @@ if [ -n "${REGRTEST_TESTS:-}" ]; then
 fi
 for f in listed flaky ignore; do LC_ALL=C sort -o "$t/$f" "$t/$f"; done
 while read -r id; do set -- "$@" --ignore "test.$id"; done < "$t/ignore"
+serial=""
+if [ -n "${REGRTEST_SERIAL:-}" ]; then
+  [ -z "${REGRTEST_TESTS:-}" ] || { echo "REGRTEST_SERIAL and REGRTEST_TESTS do not combine" >&2; exit 2; }
+  [ -r "$REGRTEST_SERIAL" ] || fail "cannot read REGRTEST_SERIAL $REGRTEST_SERIAL"
+  serial="$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REGRTEST_SERIAL" | grep . | LC_ALL=C sort -u | xargs)"
+  [ -n "$serial" ] || fail "REGRTEST_SERIAL $REGRTEST_SERIAL names no test module"
+fi
 if [ "$nocc" -eq 1 ]; then
   echo "regrtest: the toolchain is absent ($absent), so nocompiler: tests must fail"
 elif [ -n "$sdk" ]; then
@@ -101,10 +111,21 @@ else
 fi
 
 cd "$t"
-{ rc=0; "$py" -m test -j"$jobs" -W --timeout 600 -uall,-network,-gui,-audio,-largefile "$@" || rc=$?; echo "$rc" > "$t/rc"; } 2>&1 | tee "$t/log"
-[ -s "$t/rc" ] || fail "the suite exited without reporting a status"
-rc="$(cat "$t/rc")"
+runpass() {   # $1 = pass name, then regrtest's arguments; writes $t/$1.log and $t/$1.rc
+  _p=$1; shift
+  { _rc=0; "$py" -m test "$@" || _rc=$?; echo "$_rc" > "$t/$_p.rc"; } 2>&1 | tee "$t/$_p.log"
+  [ -s "$t/$_p.rc" ] || fail "the $_p pass exited without reporting a status"
+}
+opts="-W --timeout 600 -uall,-network,-gui,-audio,-largefile"
+# shellcheck disable=SC2086  # opts and serial are lists of words
+if [ -z "$serial" ]; then
+  runpass suite -j"$jobs" $opts "$@"; passes=suite
+else
+  runpass suite -j"$jobs" $opts "$@" -x $serial
+  runpass serial -j1 $opts "$@" $serial; passes="suite serial"
+fi
 
+parse() {   # $1 = log; prints "result R" and "id ID" lines
 awk '
   BEGIN { esc = sprintf("%c", 27) }
   { gsub(esc "\\[[0-9;]*m", ""); sub(/\r$/, "") }
@@ -130,18 +151,26 @@ awk '
       if (n == 0 || !(f in plain)) print "id " bare(f)
       for (i = 1; i <= n; i++) print "id " ids[i]
     }
-  }' "$t/log" > "$t/parsed"
+  }' "$1"
+}
 
-result="$(sed -n 's/^result //p' "$t/parsed")"
-sed -n 's/^id //p' "$t/parsed" | LC_ALL=C sort -u > "$t/failed"
+: > "$t/failed"
+for p in $passes; do
+  what="the suite"; [ "$p" = suite ] || what="the $p pass"
+  parse "$t/$p.log" > "$t/$p.parsed"
+  rc="$(cat "$t/$p.rc")"; result="$(sed -n 's/^result //p' "$t/$p.parsed")"
+  sed -n 's/^id //p' "$t/$p.parsed" | LC_ALL=C sort -u > "$t/$p.failed"
+  case "$result" in
+    "") fail "$what did not finish: its output has no Result: line (exit status $rc)" ;;
+    SUCCESS) [ "$rc" -eq 0 ] || fail "$what reported SUCCESS but exited $rc" ;;
+    FAILURE) [ "$rc" -eq 2 ] || fail "$what reported FAILURE but exited $rc"
+             [ -s "$t/$p.failed" ] || fail "$what reported FAILURE but named no failed test" ;;
+    *) fail "$what's result was $result (exit status $rc)" ;;
+  esac
+  cat "$t/$p.failed" >> "$t/failed"
+done
+LC_ALL=C sort -u -o "$t/failed" "$t/failed"
 LC_ALL=C comm -23 "$t/failed" "$t/flaky" > "$t/failing"
-case "$result" in
-  "") fail "the suite did not finish: its output has no Result: line (exit status $rc)" ;;
-  SUCCESS) [ "$rc" -eq 0 ] || fail "the suite reported SUCCESS but exited $rc" ;;
-  FAILURE) [ "$rc" -eq 2 ] || fail "the suite reported FAILURE but exited $rc"
-           [ -s "$t/failed" ] || fail "the suite reported FAILURE but named no failed test" ;;
-  *) fail "the suite's result was $result (exit status $rc)" ;;
-esac
 
 LC_ALL=C comm -23 "$t/failing" "$t/listed" > "$t/unlisted"
 LC_ALL=C comm -13 "$t/failing" "$t/listed" > "$t/stale"
