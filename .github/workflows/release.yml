@@ -287,6 +287,11 @@ jobs:
             sh -c 'REGRTEST_CONTEXT=installed REGRTEST_JOBS=2 sh tests/regrtest.sh /usr/local/mavergreen/python315/bin/python3.15 tests/known-failures/x86_64-10.9.txt; echo $? > regrtest.rc' 2>&1 \
               | tee regrtest-x86_64-10.9.log
             exit "$(cat regrtest.rc)"
+      - name: Host facts (probe)
+        if: always()
+        run: |
+          grep -m1 'model name' /proc/cpuinfo; echo "nproc=$(nproc) kernel=$(uname -r)"
+          qemu-system-x86_64 --version 2>/dev/null | head -1 || echo "no qemu-system-x86_64 on PATH"
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
