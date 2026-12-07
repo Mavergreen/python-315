@@ -9,11 +9,11 @@ is an input to the product; the *own upstream* is the thing this repo exists to 
 | SQLite (amalgamation, static `libsqlite3.a`) | `components/sqlite/version` (`VERSION`, `YEAR`, `SHA256`) | ✅ `github-tags` on `sqlite/sqlite` moves `VERSION`; `YEAR` and `SHA256` move by hand | repackage → `-mavericks.(N+1)` |
 | xz (static `liblzma.a`) | `components/xz/version` (`TAG`, `SHA256`) | ✅ `github-release-attachments` on `tukaani-project/xz` moves the tag and its SHA-256 together | repackage |
 | zstd (static `libzstd.a`) | `components/zstd/version` | ✅ `github-releases` on `facebook/zstd` | repackage |
-| clang22 (the compiler: the cross pkg off 10.9, the installed release on 10.9) | `components/clang22/version` | ✅ `github-releases` on `Mavergreen/clang-22`, `-mavericks.N` versioning | repackage |
+| clang22 (the compiler: the Linux archive on Linux, the cross pkg on a modern Mac, the installed release on 10.9) | `components/clang22/version` | ✅ `github-releases` on `Mavergreen/clang-22`, `-mavericks.N` versioning | repackage |
 | Recaulk (`librecaulk.a`, linked into the x86_64 build) | `components/recaulk/version` | ✅ shipyard preset manager, `github-releases` on `Mavergreen/recaulk` | repackage |
 | MacOSX10.9 and 11.3 SDKs, Sparkle framework | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` is a moving tag, so content moves without a path changing |
 | GNU make (build-only: runs CPython's Makefile, and nothing of it ships) | `components/make/version` (`VERSION`, `SHA256`) | ✅ `git-tags` on GNU's `make.git` moves `VERSION`; `SHA256` moves by hand | no release: nothing shipped changes. Retires when the family ships a make product, which the build then takes as a tool |
-| longboat (CI only: installed-arm64 installs it, because clang22-cross's preinstall requires it, and runs `longboat install 11.3` for the SDK the arm64 sysconfig names; nothing of it ships) | `components/longboat/version` | ✅ `github-releases` on `Mavergreen/longboat`, `YYYYMMDD.N` versioning | no release: nothing shipped changes |
+| longboat (CI only: modern-smoke installs it, because clang22-cross's preinstall requires it, and runs `longboat install 11.3` for the SDK the arm64 sysconfig names; nothing of it ships) | `components/longboat/version` | ✅ `github-releases` on `Mavergreen/longboat`, `YYYYMMDD.N` versioning | no release: nothing shipped changes |
 | sigstore-python (CI only: checks CPython's signature, and nothing of it ships) | `.github/sigstore-requirements.txt` | ✅ Renovate's `pip_requirements` manager | no release: nothing shipped changes |
 
 ## How each ingredient is verified
@@ -83,9 +83,14 @@ the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
 - **No C++:** nothing in this build compiles or links C++, and `tests/smoke-test.sh` fails if a
   Mach-O loads a C++ runtime, since clang22's `CXX` here has no 10.9 libc++ handling.
 - **Patches:** each file in `patches/` says why it exists and when to drop it.
-- **Cross builds:** only x86_64 cross-builds (from an arm64 Mac); arm64 builds natively. The cross
-  build passes `configure` the answers its run tests give natively for x86_64 on 10.9, measured by
-  comparing a native and a cross `pyconfig.h`, which came out identical.
+- **Cross builds:** CI builds on Linux, so both arches cross-build there, run by a Linux CPython of
+  the same version that `build/build-host-python.sh` builds from the same tarball with the host's cc
+  (a build tool; nothing of it ships). On a Mac the host's arch builds natively, and x86_64
+  cross-builds from arm64. A cross build passes `configure` the answers its run tests give natively
+  for x86_64 on 10.9, measured by comparing a native and a cross `pyconfig.h`, which came out
+  identical; arm64 takes the same answers, which hold for Darwin on both arches. `build/merge.sh`
+  compiles the merged tree's `.pyc` files with that same Linux python (`--compile-python`), since
+  Linux cannot run the merged one.
 - **Installed build configuration:** `build/rewrite-config.sh` rewrites every installed text file that
   names a build-host path (`_sysconfigdata`, the `_sysconfig_vars` JSON, the config `Makefile`,
   `config.c`, the pkgconfig files), so a C extension built later against this Python reaches nothing
@@ -115,12 +120,15 @@ the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
   python recompiles the library as checked-hash `.pyc` files: compiling the same source twice does not
   always give the same bytes, and the merge does not keep source mtimes. `tests/slice-parity-test.sh`
   checks that both slices have the same extension modules and every required module.
-- **Tests:** x86_64 runs on-target, never under Rosetta: on a host that cannot run a stage's arch
-  natively, `tests/smoke-test.sh` runs only its static checks. `release.yml` installs the universal
-  pkg twice before publishing: on an arm64 runner, where it runs `tests/smoke-test.sh` and the
-  regression suite against `tests/known-failures/arm64.txt`, and in mavericks-vm on Mac OS X 10.9.5,
-  where it runs `tests/smoke-runtime.sh` (the runtime half, which needs no clang22 or shipyard) and
-  the regression suite against `tests/known-failures/x86_64-10.9.txt`.
+- **Tests:** x86_64 runs on-target, never under Rosetta: on Linux, and on a Mac whose hardware
+  cannot run a stage's arch, `tests/smoke-test.sh` runs only its static checks. The repo's tests run
+  on Linux, contamination included. `release.yml` installs the universal pkg in mavericks-vm on Mac
+  OS X 10.9.5 (`on-mavericks`), where it runs `tests/smoke-runtime.sh` (the runtime half, which needs
+  no clang22 or shipyard), the repo's tests, and the regression suite against
+  `tests/known-failures/x86_64-10.9.txt`; and, on publishing runs only, on an arm64 runner
+  (`modern-smoke`), where it runs `tests/smoke-test.sh` and `tests/modern-smoke-tests.txt` against
+  `tests/known-failures/arm64.txt`. The whole arm64 suite runs by hand once per upstream version
+  (`tests/known-failures/arm64-runs.md`).
 
 ## How the pkg is made
 
@@ -145,6 +153,10 @@ a native 10.9 build, as `python-<version>.pkg`: shipyard's `dev.mavergreen.base`
 - **Per-arch files:** for a universal tree the postinstall runs `libexec/link-arch-files.sh`, shipped
   in the tree, for arm64 when `hw.optional.arm64` is 1 and x86_64 otherwise, on Installer's target
   volume. A tree moved to a Mac of the other arch is relinked by running it again.
+- **Slimming:** the host payload `mavergreen slim` may thin is `bin/*`, `lib/*.dylib` and
+  `lib/python3.15/lib-dynload/*`: the interpreter, libpython and the extension modules it loads. Slim
+  is on by default only on an x86_64 Mac, so a 10.9 install drops the arm64 slices; a slimmed tree is
+  not moved to Apple Silicon but reinstalled there.
 
 ## How the updater is built
 
@@ -162,3 +174,16 @@ public key is the family's, in `updater/ed25519_key.pub`.
 - xz: components/xz/version
 - zstd: components/zstd/version
 
+
+## Versioning
+
+- port
+
+## Trust
+
+- trust: none: _ssl and _hashlib are disabled
+
+## Conformance deviations
+
+- arm64:usr/local/mavergreen/python315/*: developers and CI run this Python on Apple Silicon to produce Mavericks artifacts (meson, WebKit's code generators), and build C extensions against it
+- macos-runner:release.yml:modern-smoke: a smoke of the arm64 slice on Apple Silicon, which Linux cannot execute: the interpreter, and a short fixed regrtest list with test_cext's C and C++ extension builds (tests/modern-smoke-tests.txt), about 20 minutes, on publishing runs only. The full arm64 regression suite runs by hand on the family's arm64 Mac once per upstream version, recorded in tests/known-failures/arm64-runs.md, never in CI; exit: arm64 proven without a Mac, or the arm64 slice dropped
