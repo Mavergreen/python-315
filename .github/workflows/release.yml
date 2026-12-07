@@ -47,20 +47,28 @@ jobs:
           if [ "$RECONCILE" = true ]; then effective_local_release=true; fi
           mode="$(LOCAL_RELEASE="$effective_local_release" sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
           full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product python315 --mode "$mode")"
+          # spec: SKILL.md "A release is a declared state, not an event" -- a push publishes only a
+          #       declared state no release carries (as the next -mavericks.N); own code ships by a
+          #       local_release dispatch (shipyard QUEUE 224, Mavergreen/mandoc 1d5a8b9)
           rel=no
           case "$GITHUB_EVENT_NAME:$GITHUB_REF" in
-            push:refs/heads/main|workflow_dispatch:*)
-              rel="$(sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --shipping \
-                --product python315 --sha "$GITHUB_SHA" --mode "$mode")"
+            push:refs/heads/main|workflow_dispatch:refs/heads/main)
+              if [ "$LOCAL_RELEASE" = true ] && [ "$RECONCILE" != true ]; then
+                rel=yes
+              else
+                digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
+                answer="$(sh "$SHIPYARD_SCRIPTS/release-needed.sh" --digest "$digest" --version "$full")"
+                echo "release-needed: $answer"
+                if [ "$answer" = PUBLISH ]; then
+                  rel=yes
+                  if [ "$mode" != local ]; then
+                    mode=local
+                    full="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product python315 --mode "$mode")"
+                  fi
+                fi
+              fi
               ;;
           esac
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$LOCAL_RELEASE" = true ]; then rel=yes; fi
-          if [ "$rel" = yes ] && [ "$RECONCILE" = true ]; then
-            digest="$(sh "$SHIPYARD_SCRIPTS/release-state.sh")"
-            answer="$(sh "$SHIPYARD_SCRIPTS/release-needed.sh" --digest "$digest" --version "$full")"
-            echo "release-needed: $answer"
-            [ "$answer" = PUBLISH ] || rel=no
-          fi
           sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product python315 --version "$full" \
             --sha "$GITHUB_SHA" --publishing "$rel" --mode "$mode"
           { echo "version=$full"; echo "publish=$rel"; echo "mode=$mode"; } >> "$GITHUB_OUTPUT"
