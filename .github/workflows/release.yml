@@ -284,12 +284,15 @@ jobs:
             PY_STAGE=/ sh tests/family-site-test.sh
             sudo tar -xzof "dist/python-$PY_VERSION-tests.tar.gz" -C /usr/local/mavergreen/python315
             sh tests/probe-signals.sh 2>&1 | tee regrtest-x86_64-10.9.log
+            tar -czf regrtest-x86_64-10.9.tgz probe-out
             exit 1
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: regrtest-x86_64-10.9-log
-          path: regrtest-x86_64-10.9.log
+          path: |
+            regrtest-x86_64-10.9.log
+            regrtest-x86_64-10.9.tgz
           retention-days: 14
 
   modern-smoke:
