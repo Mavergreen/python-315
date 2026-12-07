@@ -1,0 +1,1 @@
+Every extension module now links Recaulk itself, so math and other modules keep loading on Mac OS X 10.9 with newer Recaulk releases.
