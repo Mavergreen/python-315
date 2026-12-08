@@ -131,6 +131,12 @@ says '1 of 2 flaky failed' "flaky count"
 grep -v test_crashy "$all" | sed 's/^test_math/flaky: test_math/' > "$t/known"
 if run "$fx/failure.log" 2; then echo "FAIL flaky: lines hid an unlisted failure"; exit 1; fi
 says 'does not list: test_crashy$' "flaky: hides only itself"
+{ grep -v test_math "$all"; echo 'flaky: test_math  # canned: the whole module is flaky'; } > "$t/known"
+run "$fx/failure.log" 2 || { echo "FAIL flaky: a module's line did not cover the tests in it: $(cat "$t/out")"; exit 1; }
+says '1 of 1 flaky failed' "flaky: a module line counts as failed once its tests fail"
+{ grep -v test_math "$all"; echo 'flaky: test_mat  # canned: a name prefix, not a module'; } > "$t/known"
+if run "$fx/failure.log" 2; then echo "FAIL flaky: a name prefix covered another module's tests"; exit 1; fi
+says 'does not list: test_math.FMATests.test_fma_single_round test_math.FMATests.test_fma_zero_result$' "flaky: only a dotted prefix covers"
 
 printf '#!/bin/sh\n' > "$t/clang"; chmod 755 "$t/clang"; printf 'not a compiler\n' > "$t/plain"
 sed 's/^test_crashy /nocompiler: test_crashy /' "$all" > "$t/known"

@@ -6,7 +6,7 @@
 #          tests that fail are exactly the ones <known-failures-file> lists, one per line:
 #            <test id>  # <reason>                            fails
 #            stage: <test id>  # <reason>                     fails only when REGRTEST_CONTEXT is stage
-#            flaky: <test id>  # <reason>                     may fail or pass
+#            flaky: <test id>  # <reason>                     may fail or pass, and so may any test beneath it
 #            ignore: <test id>  # <reason>. Revisit when <exit>.   not run (regrtest --ignore)
 #            nocompiler: <test id>  # <reason>                fails only when <python>'s toolchain is absent
 #          A test id is a unittest id without its leading `test.` (test_math.FMATests.test_fma_zero_result),
@@ -149,7 +149,11 @@ awk '
 
 result="$(sed -n 's/^result //p' "$t/parsed")"
 sed -n 's/^id //p' "$t/parsed" | LC_ALL=C sort -u > "$t/failed"
-LC_ALL=C comm -23 "$t/failed" "$t/flaky" > "$t/failing"
+# spec: tests/regrtest.sh line 9 (flaky: covers any test beneath its id) -- a module's line covers its tests
+awk -v hit="$t/flakyhit" -v flaky="$t/flaky" 'BEGIN { while ((getline l < flaky) > 0) fl[l] = 1 }
+  { id = $0; while (1) { if (id in fl) { print id > hit; next } if (id !~ /\./) break; sub(/\.[^.]*$/, "", id) } print }' \
+  "$t/failed" > "$t/failing"
+[ -f "$t/flakyhit" ] && LC_ALL=C sort -u -o "$t/flakyhit" "$t/flakyhit" || : > "$t/flakyhit"
 case "$result" in
   "") fail "the suite did not finish: its output has no Result: line (exit status $rc)" ;;
   SUCCESS) [ "$rc" -eq 0 ] || fail "the suite reported SUCCESS but exited $rc" ;;
@@ -167,4 +171,4 @@ if [ -s "$t/unlisted" ] || [ -s "$t/stale" ]; then
 fi
 n() { wc -l < "$1" | tr -d ' '; }
 echo "PASS: regrtest ($context): $(n "$t/failing") failing tests, exactly the ones $known lists;" \
-  "$(LC_ALL=C comm -12 "$t/failed" "$t/flaky" | wc -l | tr -d ' ') of $(n "$t/flaky") flaky failed, $(n "$t/ignore") ignored"
+  "$(n "$t/flakyhit") of $(n "$t/flaky") flaky failed, $(n "$t/ignore") ignored"
