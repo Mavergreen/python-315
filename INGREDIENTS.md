@@ -125,7 +125,9 @@ the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
   on Linux, contamination included. `release.yml` installs the universal pkg in mavericks-vm on Mac
   OS X 10.9.5 (`on-mavericks`), where it runs `tests/smoke-runtime.sh` (the runtime half, which needs
   no clang22 or shipyard), the repo's tests, and the regression suite against
-  `tests/known-failures/x86_64-10.9.txt`; and, on publishing runs only, on an arm64 runner
+  `tests/known-failures/x86_64-10.9.txt`, less the process and signal modules
+  `tests/fresh-guest-x86_64-10.9.txt` names, which `on-mavericks-procs` runs alone in a fresh guest
+  (after a long run in one guest their signalled children went unreaped; shipyard QUEUE 241); and, on publishing runs only, on an arm64 runner
   (`modern-smoke`), where it runs `tests/smoke-test.sh` and `tests/modern-smoke-tests.txt` against
   `tests/known-failures/arm64.txt`. The whole arm64 suite runs by hand once per upstream version
   (`tests/known-failures/arm64-runs.md`).

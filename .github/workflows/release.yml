@@ -284,7 +284,7 @@ jobs:
             PY_STAGE=/ sh tests/family-site-test.sh
             SHIPYARD_SCRIPTS="$PWD/.shipyard-scripts" sh .shipyard-scripts/run-repo-tests.sh
             sudo tar -xzof "dist/python-$PY_VERSION-tests.tar.gz" -C /usr/local/mavergreen/python315
-            sh -c 'REGRTEST_CONTEXT=installed REGRTEST_JOBS=2 sh tests/regrtest.sh /usr/local/mavergreen/python315/bin/python3.15 tests/known-failures/x86_64-10.9.txt; echo $? > regrtest.rc' 2>&1 \
+            sh -c 'REGRTEST_CONTEXT=installed REGRTEST_JOBS=2 REGRTEST_EXCLUDE=tests/fresh-guest-x86_64-10.9.txt sh tests/regrtest.sh /usr/local/mavergreen/python315/bin/python3.15 tests/known-failures/x86_64-10.9.txt; echo $? > regrtest.rc' 2>&1 \
               | tee regrtest-x86_64-10.9.log
             exit "$(cat regrtest.rc)"
       - uses: actions/upload-artifact@v7
@@ -292,6 +292,54 @@ jobs:
         with:
           name: regrtest-x86_64-10.9-log
           path: regrtest-x86_64-10.9.log
+          retention-days: 14
+
+  # spec: tests/fresh-guest-x86_64-10.9.txt -- the process and signal modules, in a guest of their own
+  on-mavericks-procs:
+    needs: [version-check, build]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - uses: actions/download-artifact@v8
+        with: { name: mavergreen-python-315, path: dist }
+      - name: shipyard's scripts, for the repo's tests in the guest
+        run: cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
+      - name: Install the pkg on Mac OS X 10.9 and run the process and signal modules there, in a fresh guest
+        uses: Mavergreen/mavericks-vm@v1
+        env:
+          PY_VERSION: ${{ needs.version-check.outputs.version }}
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          envs: PY_VERSION
+          # platform: ubuntu-latest has 4 vCPUs. Given all 4, with regrtest's -j0, the guest reached
+          #           load 20-27 and a different multiprocessing test missed its timeout each run; given
+          #           3, 10.9 never got past OpenCore (40438516884). 2 is the Action's default.
+          cpu: '2'
+          mem: '8192'
+          run: |
+            set -eu
+            sw_vers
+            sudo -n true || { echo "the guest's user cannot sudo without a password, and installer needs root"; exit 1; }
+            sudo installer -pkg "dist/python-$PY_VERSION.pkg" -target /
+            /usr/local/bin/mavergreen check
+            got="$(/usr/local/mavergreen/python315/bin/python3.15 -I -c 'import plistlib; print(plistlib.load(open("/usr/local/mavergreen/python315/mavergreen.plist", "rb"))["version"])')"
+            [ "$got" = "$PY_VERSION" ] || { echo "the installed manifest says $got, not $PY_VERSION"; exit 1; }
+            sudo tar -xzof "dist/python-$PY_VERSION-tests.tar.gz" -C /usr/local/mavergreen/python315
+            sh -c 'REGRTEST_CONTEXT=installed REGRTEST_JOBS=2 REGRTEST_TESTS=tests/fresh-guest-x86_64-10.9.txt sh tests/regrtest.sh /usr/local/mavergreen/python315/bin/python3.15 tests/known-failures/x86_64-10.9.txt; echo $? > regrtest.rc' 2>&1 \
+              | tee regrtest-procs-x86_64-10.9.log
+            exit "$(cat regrtest.rc)"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: regrtest-procs-x86_64-10.9-log
+          path: regrtest-procs-x86_64-10.9.log
           retention-days: 14
 
   modern-smoke:
@@ -352,7 +400,7 @@ jobs:
     secrets: { SPARKLE_PRIVATE_KEY: "${{ secrets.SPARKLE_PRIVATE_KEY }}" }
 
   publish:
-    needs: [version-check, conventions, source, tests, build, on-mavericks, modern-smoke, scan]
+    needs: [version-check, conventions, source, tests, build, on-mavericks, on-mavericks-procs, modern-smoke, scan]
     if: needs.version-check.outputs.publish == 'yes'
     permissions: { contents: write }
     uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
@@ -372,7 +420,7 @@ jobs:
   required:
     name: required (release)
     if: always()
-    needs: [version-check, conventions, source, tests, build, on-mavericks, modern-smoke, scan, publish, retry]
+    needs: [version-check, conventions, source, tests, build, on-mavericks, on-mavericks-procs, modern-smoke, scan, publish, retry]
     runs-on: ubuntu-latest
     steps:
       - uses: Mavergreen/shipyard/.github/actions/required-gate@v1

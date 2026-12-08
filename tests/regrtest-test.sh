@@ -49,6 +49,16 @@ rc=0; (REGRTEST_TESTS="$t/subset" run "$fx/success.log" 0) || rc=$?
 [ "$rc" -eq 1 ] || { echo "FAIL an empty REGRTEST_TESTS exited $rc, not 1"; exit 1; }
 says 'names no test module' "empty subset"
 
+grep forkserver "$all" > "$t/known"
+printf '%s\n' '# run in their own guest' 'test_multiprocessing_forkserver  # its children' test_asyncio > "$t/exclude"
+(REGRTEST_EXCLUDE="$t/exclude" run "$fx/success.log" 0) ||
+  { echo "FAIL exclude: an excluded module's listing counted: $(cat "$t/out")"; exit 1; }
+says '^PASS: regrtest (stage): 0 failing tests' "exclude: listings of excluded modules do not count"
+[ "$(cat "$t/args")" = "-m test -j0 -W --timeout 600 -uall,-network,-gui,-audio,-largefile -x test_asyncio test_multiprocessing_forkserver" ] || {
+  echo "FAIL REGRTEST_EXCLUDE ran the suite as: $(cat "$t/args")"; exit 1; }
+rc=0; (REGRTEST_EXCLUDE="$t/exclude" REGRTEST_TESTS="$t/exclude" run "$fx/success.log" 0) || rc=$?
+[ "$rc" -eq 2 ] || { echo "FAIL REGRTEST_EXCLUDE with REGRTEST_TESTS exited $rc, not 2"; exit 1; }
+
 grep -v test_name_resolution "$all" > "$t/known"
 if run "$fx/failure.log" 2; then echo "FAIL an unlisted failure passed"; exit 1; fi
 says 'does not list: test_pkgutil.PkgutilTests.test_name_resolution$' "unlisted failure"

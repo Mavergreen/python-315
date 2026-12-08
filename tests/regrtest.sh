@@ -19,6 +19,9 @@
 #          interpreters would load that installed libpython through python3.15's fallback rpath.
 #          REGRTEST_TESTS names a file of test modules, one per line (# comments allowed): only those run,
 #          and only <known-failures-file> lines whose test id is in one of them count.
+#          REGRTEST_EXCLUDE names a file of test modules, in the same form, that this run leaves out (-x),
+#          for another run to cover; <known-failures-file> lines whose test id is in one of them do not
+#          count. Not with REGRTEST_TESTS.
 #          REGRTEST_JOBS is regrtest's -j, default 0 (CPUs + 2). A guest whose vCPUs are all its host's
 #          has none to spare for that, and its multiprocessing tests miss their timeouts.
 #          Exits 77 when given no arguments.
@@ -89,6 +92,18 @@ if [ -n "${REGRTEST_TESTS:-}" ]; then
     mv "$t/$f.sel" "$t/$f"
   done
   while read -r m; do set -- "$@" "$m"; done < "$t/selected"
+fi
+if [ -n "${REGRTEST_EXCLUDE:-}" ]; then
+  [ -z "${REGRTEST_TESTS:-}" ] || { echo "REGRTEST_EXCLUDE and REGRTEST_TESTS do not combine" >&2; exit 2; }
+  [ -r "$REGRTEST_EXCLUDE" ] || fail "cannot read REGRTEST_EXCLUDE $REGRTEST_EXCLUDE"
+  sed -e 's/#.*//' -e 's/[[:space:]]//g' "$REGRTEST_EXCLUDE" | grep . | LC_ALL=C sort -u > "$t/excluded"
+  [ -s "$t/excluded" ] || fail "REGRTEST_EXCLUDE $REGRTEST_EXCLUDE names no test module"
+  for f in listed flaky ignore; do
+    awk 'NR == FNR { ex[$0] = 1; next } { m = $0; sub(/\..*/, "", m) } !(m in ex)' "$t/excluded" "$t/$f" > "$t/$f.sel"
+    mv "$t/$f.sel" "$t/$f"
+  done
+  set -- "$@" -x
+  while read -r m; do set -- "$@" "$m"; done < "$t/excluded"
 fi
 for f in listed flaky ignore; do LC_ALL=C sort -o "$t/$f" "$t/$f"; done
 while read -r id; do set -- "$@" --ignore "test.$id"; done < "$t/ignore"

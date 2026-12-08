@@ -1,0 +1,11 @@
+# Test modules release.yml's on-mavericks leaves out (REGRTEST_EXCLUDE) and on-mavericks-procs runs alone, in
+# a 10.9 guest of their own.
+# spec: INGREDIENTS.md "Tests" and shipyard QUEUE 241 -- after a long run in one guest, these modules' signalled
+#       children went unreaped (joins past 30 s, waitpid to regrtest's 10-minute timeout), at -j2 and at -j1,
+#       on old and new pins alike (47931352767, 47943010799)
+test_asyncio
+test_concurrent_futures
+test_multiprocessing_fork
+test_multiprocessing_forkserver
+test_multiprocessing_main_handling
+test_multiprocessing_spawn
