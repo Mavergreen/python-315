@@ -361,13 +361,17 @@ jobs:
         run: PY_STAGE=/ sh tests/smoke-test.sh
       - name: Unpack the test suite into the installed prefix
         run: sudo tar -xzof "$RUNNER_TEMP/dist/python-$V-tests.tar.gz" -C /usr/local/mavergreen/python315
-      - name: Install the pinned longboat and its 11.3 SDK, then the pinned clang22-cross, the compiler and SDK the arm64 slice's sysconfig names
+      - name: Install the pinned longboat and its 10.9 and 11.3 SDKs, then the pinned clang22-cross, the compiler and SDK the arm64 slice's sysconfig names
         run: |
           set -eu
           lb="$(tr -d '[:space:]' < components/longboat/version)"
           lbpkg="$(sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" longboat "$lb" "longboat-$lb.pkg" "$RUNNER_TEMP/longboat")"
           sudo installer -pkg "$lbpkg" -target / || { sudo tail -80 /var/log/install.log; exit 1; }
-          sudo /usr/local/mavergreen/longboat/bin/longboat install 11.3 || { sudo tail -80 /var/log/install.log; exit 1; }
+          # spec: https://github.com/Mavergreen/longboat#readme ("sudo longboat sdk install 10.9") -- clang22-cross's
+          #       preinstall needs sdk10-9 installed first
+          for v in 10.9 11.3; do
+            sudo /usr/local/mavergreen/longboat/bin/longboat sdk install "$v" || { sudo tail -80 /var/log/install.log; exit 1; }
+          done
           ver="$(tr -d '[:space:]' < components/clang22/version)"
           pkg="$(sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" clang-22 "$ver" "mavericks-clang-22-cross-$ver.pkg" "$RUNNER_TEMP/clang22-cross")"
           sudo installer -pkg "$pkg" -target / || { sudo tail -80 /var/log/install.log; exit 1; }
