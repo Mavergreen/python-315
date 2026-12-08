@@ -10,8 +10,8 @@
 #            x86_64's /usr/local/mavergreen/clang22 (the 10.9 build) and arm64's
 #            /usr/local/mavergreen/clang22-cross (the clang22-cross pkg, which built the arm64 slice);
 #          - the SDK is where `longboat install` puts that arch's pinned SDK: x86_64's
-#            /usr/local/mavergreen/sdk109/SDKs/MacOSX10.9.sdk and arm64's
-#            /usr/local/mavergreen/sdk113/SDKs/MacOSX11.3.sdk (a host SDK's .tbd stubs can be newer than
+#            /usr/local/mavergreen/sdk10-9/SDKs/MacOSX10.9.sdk and arm64's
+#            /usr/local/mavergreen/sdk11-3/SDKs/MacOSX11.3.sdk (a host SDK's .tbd stubs can be newer than
 #            clang22's ld64.lld reads);
 #          - the static deps' -I/-L, Recaulk's -isystem and any -ffile-prefix-map go;
 #          - Recaulk's link words go and leave their spaces, as configure spells an empty LIBS, so
@@ -70,8 +70,8 @@ ver="$(tr -d '[:space:]' < "$here/../UPSTREAM_VERSION" | cut -d. -f1,2)"
 prefix=/usr/local/mavergreen/python315
 libpl="$prefix/lib/python$ver/config-$ver-darwin"
 case "$arch" in
-  x86_64) clang22_installed=/usr/local/mavergreen/clang22; sdk_installed=/usr/local/mavergreen/sdk109/SDKs/MacOSX10.9.sdk ;;
-  arm64) clang22_installed=/usr/local/mavergreen/clang22-cross; sdk_installed=/usr/local/mavergreen/sdk113/SDKs/MacOSX11.3.sdk ;;
+  x86_64) clang22_installed=/usr/local/mavergreen/clang22; sdk_installed=/usr/local/mavergreen/sdk10-9/SDKs/MacOSX10.9.sdk ;;
+  arm64) clang22_installed=/usr/local/mavergreen/clang22-cross; sdk_installed=/usr/local/mavergreen/sdk11-3/SDKs/MacOSX11.3.sdk ;;
 esac
 
 t="$(mktemp -d "${TMPDIR:-/tmp}/rewrite-config.XXXXXX")"

@@ -1,0 +1,1 @@
+Building a C extension now finds the Mac OS X SDKs where longboat installs them today: /usr/local/mavergreen/sdk10-9 and sdk11-3.

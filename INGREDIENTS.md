@@ -97,8 +97,8 @@ the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
   on the builder's machine. clang22 becomes the installed compiler of the pkg that built each slice,
   with the same target flags: `/usr/local/mavergreen/clang22` on x86_64 and
   `/usr/local/mavergreen/clang22-cross` on arm64. The SDK becomes the family's pinned SDK for that
-  arch, where `longboat install` puts it: `/usr/local/mavergreen/sdk109/SDKs/MacOSX10.9.sdk` on x86_64
-  and `/usr/local/mavergreen/sdk113/SDKs/MacOSX11.3.sdk` on arm64, not the host's SDK, whose `.tbd`
+  arch, where `longboat sdk install` puts it: `/usr/local/mavergreen/sdk10-9/SDKs/MacOSX10.9.sdk` on x86_64
+  and `/usr/local/mavergreen/sdk11-3/SDKs/MacOSX11.3.sdk` on arm64, not the host's SDK, whose `.tbd`
   stubs can be newer than clang22's `ld64.lld` reads. So an x86_64 extension build needs clang22 and
   `sudo longboat install 10.9`, and an arm64 one needs clang22-cross and `sudo longboat install 11.3`. The
   static libraries' and Recaulk's flags go, since python links them already, and the source and
