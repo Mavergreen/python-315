@@ -1,0 +1,1 @@
+Testing on Mac OS X 10.9 now runs the process and signal tests in a virtual machine of their own; the installed files are unchanged.
