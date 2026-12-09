@@ -12,7 +12,7 @@
 #          that is not shipped under var/<product>/pip-globals, which survives the upgrade's removal of the
 #          tree, and stops the upgrade if it cannot, or if the stash already holds that name.
 #          postinstall puts each back where the new tree has nothing by that name; one the new tree
-#          supersedes goes to var/<product>/pip-superseded/<time>/, said on stderr, so the stash is empty
+#          supersedes goes to var/<product>/pip-superseded/<time>/ (<time>.2, .3 and on when that is taken), said on stderr, so the stash is empty
 #          for the next upgrade. Then it relinks the product. Hooks see Installer's target volume as $ROOT.
 set -eu
 kind="${1:?usage: hooks.sh <preinstall|postinstall> <prefix> <product>}"; prefix="${2:?prefix}"; product="${3:?product}"
@@ -58,7 +58,8 @@ PRE
   ;;
   postinstall) cat <<'POST'
 if [ -d "$_stash" ]; then
-  _sup="$_var/pip-superseded/$(date -u +%Y%m%dT%H%M%SZ)"
+  _sup="$_var/pip-superseded/$(date -u +%Y%m%dT%H%M%SZ)"; _n=1; _b="$_sup"
+  while [ -e "$_sup" ] || [ -L "$_sup" ]; do _n=$((_n + 1)); _sup="$_b.$_n"; done
   for _d in lib/python3.15/site-packages bin; do
     for _e in "$_stash/$_d"/* "$_stash/$_d"/.[!.]*; do
       [ -e "$_e" ] || [ -L "$_e" ] || continue

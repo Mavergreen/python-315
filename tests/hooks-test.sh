@@ -76,6 +76,17 @@ sh "$t/postinstall" 2> "$t/err" || fail "postinstall with a superseded entry fai
 sup="$(ls -d "$vol/usr/local/mavergreen/var/python315/pip-superseded"/*/bin/pip)" && [ "$(cat "$sup")" = mine ] \
   || fail "the superseded bin/pip was not kept under pip-superseded"
 grep -q 'this release ships one' "$t/err" || fail "postinstall did not say where the superseded bin/pip went: $(cat "$t/err")"
+sup2="$vol/usr/local/mavergreen/var/python315/pip-superseded"
+for i in 1 2; do
+  stage 26.2
+  mkdir -p "$stash/lib/python3.15/site-packages/pip" "$stash/bin"; echo "mine $i" > "$stash/bin/pip"
+  # platform: a fixed clock puts both upgrades in one second, as two fast upgrades would be
+  printf '#!/bin/sh\necho 20261209T000000Z\n' > "$t/stub-date"; chmod 755 "$t/stub-date"; mkdir -p "$t/dbin"; cp "$t/stub-date" "$t/dbin/date"
+  PATH="$t/dbin:$PATH" sh "$t/postinstall" 2> "$t/err" || fail "postinstall $i in one second failed: $(cat "$t/err")"
+  [ ! -e "$stash" ] || fail "postinstall $i in one second left $stash: $(find "$stash")"
+done
+[ "$(cat "$sup2/20261209T000000Z/bin/pip")" = "mine 1" ] && [ "$(cat "$sup2/20261209T000000Z.2/bin/pip")" = "mine 2" ] \
+  || fail "two upgrades in one second did not keep both superseded entries apart: $(find "$sup2")"
 
 stage 26.2
 mkdir -p "$sp/requests"; echo user > "$sp/requests/__init__.py"
