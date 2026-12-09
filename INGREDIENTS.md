@@ -64,7 +64,8 @@ generated files, in the same hermetic environment as the static libraries, with 
 `build/build-make.sh` builds from the pin with clang22 and make's own `build.sh`: a 10.9 box without
 the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
 
-- **Flags:** `--enable-shared --without-ensurepip --with-readline=editline --without-system-libmpdec`,
+- **Flags:** `--enable-shared --without-ensurepip --with-readline=editline --without-system-libmpdec`
+  (`make install` would run the just-built python for ensurepip, which a cross build cannot; see "pip"),
   plus `--without-static-libpython`. A static `libpython3.15.a` would carry calls to Recaulk's
   back-fills without Recaulk, so a program linked against it alone fails on 10.9; embedders link
   the dylib. `--with-openssl` names the fetched openssl35 tree, with `--with-openssl-rpath=no`:
@@ -88,6 +89,16 @@ the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
   `/usr/local/mavergreen/openssl35/lib`, where the openssl35 pkg installs them; the build replaces the
   build tree's rpath with it, and `rewrite-config.sh` maps the tree to that prefix in the installed
   build configuration, so an extension built later links the same OpenSSL.
+- **pip:** the wheel CPython bundles for `ensurepip` (`Lib/ensurepip/_bundled`, so verified with the
+  tarball and moved by a CPython bump, with no pin of its own), installed into the stage by the
+  build's python (the built one, or `--build-python` in a cross build) with `--no-index --root`.
+  pip's `direct_url.json` goes, since it names the wheel's build-host path. `bin/pip`, `pip3` and
+  `pip3.15` are `build/pip-wrapper.sh`'s wrapper: `python3.15 -m pip` with the version check off,
+  refusing as root to install, upgrade or uninstall pip in the prefix, and relinking the product after a
+  root install or uninstall. A user who cannot write the prefix gets pip's user-install fallback.
+  `lib/python3.15/mavergreen-shipped.txt` lists what `site-packages` and `bin/` ship; the pkg's
+  preinstall stashes anything else there under `/usr/local/mavergreen/var/python315/pip-globals`, and
+  its postinstall restores it (`build/hooks.sh`).
 - **No C++:** nothing in this build compiles or links C++, and `tests/smoke-test.sh` fails if a
   Mach-O loads a C++ runtime, since clang22's `CXX` here has no 10.9 libc++ handling.
 - **Patches:** each file in `patches/` says why it exists and when to drop it.

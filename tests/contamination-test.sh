@@ -83,11 +83,14 @@ for arch in "$@"; do
   [ ! -s "$t/foreign" ] || fail "the installed build configuration (config Makefile, _sysconfigdata, pkgconfig) names host paths: $(tr '\n' ' ' < "$t/foreign")"
   br="$(py_build_root)"; brp="$(cd -P "$br" && pwd)"
   case "${HOME:-/}" in /) fail "HOME is unset or /, so the scan cannot look for it" ;; esac
-  find "$prefix" -type f -exec grep -l -F -e "$br" -e "$brp" -e "$HOME" -e Library/Caches -e /var/folders {} + \
-    > "$t/hostpaths" 2> "$t/grep.err" || true
+  # platform: pip's vendored platformdirs names ~/Library/Caches and /Library/Caches, which are not host paths
+  homecache='[A-Za-z0-9._-]/Library/Caches'
+  { find "$prefix" -type f -exec grep -l -F -e "$br" -e "$brp" -e "$HOME" -e /var/folders {} +
+    find "$prefix" -type f -exec grep -l -E -e "$homecache" {} +
+  } > "$t/hostpaths" 2> "$t/grep.err" || true
   [ ! -s "$t/grep.err" ] || fail "could not scan the stage's files: $(cat "$t/grep.err")"
   [ ! -s "$t/hostpaths" ] ||
-    fail "installed files, text or Mach-O, name the build root, \$HOME, Library/Caches or /var/folders: $(tr '\n' ' ' < "$t/hostpaths")"
+    fail "installed files, text or Mach-O, name the build root, \$HOME, a home's Library/Caches or /var/folders: $(tr '\n' ' ' < "$t/hostpaths")"
   # platform: GNU find exits non-zero when any grep it ran matched nothing; BSD find does not
   find "$prefix" -type f -exec grep -l -F /usr/local/mavergreen/python315 {} + 2>/dev/null > "$t/control" || true
   grep -q _sysconfigdata_ "$t/control" && grep -q 'bin/python3\.15$' "$t/control" ||

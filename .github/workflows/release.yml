@@ -263,7 +263,7 @@ jobs:
             /usr/local/bin/mavergreen check
             got="$(/usr/local/mavergreen/python315/bin/python3.15 -I -c 'import plistlib; print(plistlib.load(open("/usr/local/mavergreen/python315/mavergreen.plist", "rb"))["version"])')"
             [ "$got" = "$PY_VERSION" ] || { echo "the installed manifest says $got, not $PY_VERSION"; exit 1; }
-            PY_STAGE=/ sh tests/smoke-runtime.sh
+            PY_SMOKE_NETWORK=1 PY_STAGE=/ sh tests/smoke-runtime.sh
             PY_STAGE=/ sh tests/family-site-test.sh
             SHIPYARD_SCRIPTS="$PWD/.shipyard-scripts" sh .shipyard-scripts/run-repo-tests.sh
             sudo tar -xzof "dist/python-$PY_VERSION-tests.tar.gz" -C /usr/local/mavergreen/python315
@@ -358,7 +358,7 @@ jobs:
           done
           sudo installer -pkg "$RUNNER_TEMP/dist/python-$V.pkg" -target /
       - name: Smoke the installed tree, arm64
-        run: PY_STAGE=/ sh tests/smoke-test.sh
+        run: PY_SMOKE_NETWORK=1 PY_STAGE=/ sh tests/smoke-test.sh
       - name: Unpack the test suite into the installed prefix
         run: sudo tar -xzof "$RUNNER_TEMP/dist/python-$V-tests.tar.gz" -C /usr/local/mavergreen/python315
       - name: Install the pinned longboat and its 10.9 and 11.3 SDKs, then the pinned clang22-cross, the compiler and SDK the arm64 slice's sysconfig names

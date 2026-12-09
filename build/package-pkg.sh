@@ -101,10 +101,17 @@ rm -rf "$dest/bin/idle3" "$dest/bin/idle$ver" "$dest/$lib/idlelib" "$dest/$lib/t
 ln -s "python$ver" "$dest/bin/python"
 if [ -f "$dest/share/man/man1/python$ver.1" ]; then ln -s "python$ver.1" "$dest/share/man/man1/python.1"; fi
 
+for n in pip pip3 "pip$ver"; do [ -x "$dest/bin/$n" ] || die "the stage has no bin/$n"; done
 set --
 for f in "$dest"/bin/*; do
-  case "${f##*/}" in python|python3|"python$ver") ;; *) set -- "$@" --exclude "bin/${f##*/}" ;; esac
+  case "${f##*/}" in python|python3|"python$ver"|pip|pip3|"pip$ver") ;; *) set -- "$@" --exclude "bin/${f##*/}" ;; esac
 done
+# spec: build/hooks.sh -- what pip installs into the prefix as root survives an upgrade: the tree lists what it shipped
+( cd "$dest" && find "$lib/site-packages" bin -mindepth 1 -maxdepth 1 | LC_ALL=C sort ) > "$work/shipped" \
+  || die "could not list what the tree ships"
+mv "$work/shipped" "$dest/$lib/mavergreen-shipped.txt"
+sh "$here/hooks.sh" preinstall "$prefix" "$short" > "$work/preinstall-hook"
+: > "$work/postinstall-hook"
 if [ -f "$archlist" ]; then
   mkdir -p "$dest/libexec"
   cp "$here/link-arch-files.sh" "$dest/libexec/link-arch-files.sh"
@@ -113,8 +120,9 @@ if [ -f "$archlist" ]; then
 if [ "\$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then _arch=arm64; else _arch=x86_64; fi
 sh "\$ROOT$prefix/libexec/link-arch-files.sh" "\$ROOT$prefix" "\$_arch"
 EOF
-  set -- "$@" --postinstall-hook "$work/postinstall-hook"
 fi
+sh "$here/hooks.sh" postinstall "$prefix" "$short" >> "$work/postinstall-hook"
+set -- "$@" --preinstall-hook "$work/preinstall-hook" --postinstall-hook "$work/postinstall-hook"
 sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage "$root" --product "$short" --name "Python $ver" \
   --group python --line "$line" --version "$V" --updater-app "$app" --scripts-out "$work/scripts" \
   --slim-host 'bin/*' --slim-host 'lib/*.dylib' --slim-host "$lib/lib-dynload/*" --requires openssl35 "$@" >&2

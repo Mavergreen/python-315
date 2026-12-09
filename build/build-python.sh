@@ -167,12 +167,28 @@ if [ "$arch" = arm64 ] && [ -x /usr/bin/codesign ]; then
     /usr/bin/codesign --force --sign - -a arm64 "$f"
   done
 fi
+pyrun="${build_python:-$tree/bin/python3.15}"
+# spec: INGREDIENTS.md "pip" -- the pip wheel CPython bundles for ensurepip, installed by the build's own
+#       python (-E -s, not -I: pip runs from inside its wheel, whose path -I would leave off sys.path)
+set -- "$tree"/lib/python*/ensurepip/_bundled/pip-*.whl
+[ "$#" -eq 1 ] && [ -f "$1" ] || die "expected one bundled pip wheel, found: $*"
+whl=$1
+env -i HOME="$work" PATH=/usr/bin:/bin "$pyrun" -E -s "$whl/pip" install --no-index --no-deps --no-compile \
+  --no-cache-dir --disable-pip-version-check --no-warn-script-location --root "$stage" --prefix "$prefix" "$whl" \
+  > "$work/pip.log" 2>&1 || { cat "$work/pip.log" >&2; die "could not install the bundled ${whl##*/}"; }
+set -- "$sp"/pip-*.dist-info
+[ "$#" -eq 1 ] && [ -d "$1" ] || die "installing ${whl##*/} left no one pip-*.dist-info: $*"
+# platform: pip records a local wheel's file:// URL, a build-host path, in direct_url.json
+rm -f "$1/direct_url.json"
+grep -v '/direct_url\.json,' "$1/RECORD" > "$work/RECORD" && cat "$work/RECORD" > "$1/RECORD"
+for n in pip pip3 "pip$(tr -d '[:space:]' < "$MAVERICKS_ROOT/UPSTREAM_VERSION" | cut -d. -f1,2)"; do
+  sh "$here/pip-wrapper.sh" "$prefix" python315 > "$tree/bin/$n" && chmod 755 "$tree/bin/$n" || die "could not write bin/$n"
+done
 set -- --arch "$arch" --tree "$tree" --srcdir "$src" --srcdir-relative "$srcrel" --builddir "$work/build" --deps "$work/deps" \
   --build-root "$(py_build_root)" --sdk "$SDKROOT" --clang22 "$CLANG22" --openssl "$OPENSSL35"
 [ "$arch" != x86_64 ] || set -- "$@" --recaulk-include "$RECAULK_INCLUDE" --recaulk-libs "$libs"
 [ -z "$cross" ] || set -- "$@" --build-python "$build_python"
 sh "$here/rewrite-config.sh" "$@" > "$work/rewritten" || die "the installed build configuration still names build-host paths"
-pyrun="${build_python:-$tree/bin/python3.15}"
 while read -r rel; do
   case "$rel" in *.py) ;; *) continue ;; esac
   env -i HOME="$work" PATH=/usr/bin:/bin "$pyrun" -I -m compileall -q -f -o 0 -o 1 -o 2 -d "$prefix/${rel%/*}" "$tree/$rel" \
@@ -180,5 +196,7 @@ while read -r rel; do
 done < "$work/rewritten"
 env -i HOME="$work" PATH=/usr/bin:/bin "$pyrun" -I -m compileall -q -f -o 0 -o 1 -o 2 -d "$prefix/${sp#"$tree"/}" "$sp/_mavergreen_family.py" \
   > "$work/recompile.log" 2>&1 || { cat "$work/recompile.log" >&2; die "could not compile _mavergreen_family.py"; }
+env -i HOME="$work" PATH=/usr/bin:/bin "$pyrun" -I -m compileall -q -f -o 0 -o 1 -o 2 -d "$prefix/${sp#"$tree"/}/pip" "$sp/pip" \
+  > "$work/recompile.log" 2>&1 || { cat "$work/recompile.log" >&2; die "could not compile pip"; }
 rm -rf "$work"
 echo "build-python: $arch staged at $tree" >&2

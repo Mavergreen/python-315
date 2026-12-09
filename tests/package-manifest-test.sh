@@ -49,7 +49,9 @@ tiny_stage() {
     "$s/$lib/turtledemo" "$s/$lib/config-$ver-darwin" "$s/$lib/site-packages" "$s/share/man/man1"
   cp "$t/fat" "$s/bin/python$ver"
   ln -s "python$ver" "$s/bin/python3"
-  for f in idle3 "idle$ver" pydoc3 "pydoc$ver" "python$ver-config"; do printf '#!/bin/sh\n' > "$s/bin/$f"; done
+  for f in idle3 "idle$ver" pydoc3 "pydoc$ver" "python$ver-config" pip pip3 "pip$ver"; do printf '#!/bin/sh\n' > "$s/bin/$f"; done
+  chmod 755 "$s/bin/pip" "$s/bin/pip3" "$s/bin/pip$ver"
+  mkdir -p "$s/$lib/site-packages/pip"
   ln -s "python$ver-config" "$s/bin/python3-config"
   printf '#define PY_VERSION              "%s"\n' "$up" > "$s/include/python$ver/patchlevel.h"
   printf 'PSF license\n' > "$s/$lib/LICENSE.txt"
@@ -129,7 +131,12 @@ check_pkg() {
   for p in "bin/idle3" "bin/idle$ver" "$lib/idlelib" "$lib/tkinter" "$lib/turtledemo" "$lib/test"; do
     [ ! -e "$t/root$prefix/$p" ] && [ ! -L "$t/root$prefix/$p" ] || fail "the payload ships $p, which phase 1 prunes"
   done
-  ls "$t/root$prefix/bin" | grep -q '^pip' && fail "the payload ships a pip: $(ls "$t/root$prefix/bin")"
+  for p in pip pip3 "pip$ver"; do [ -x "$t/root$prefix/bin/$p" ] || fail "the payload has no bin/$p"; done
+  printf '%s\n' "$lib/site-packages/pip" bin/pip bin/pip3 "bin/pip$ver" bin/python bin/python3 "bin/python$ver" bin/pydoc3 > "$t/want-shipped"
+  for e in $(cat "$t/want-shipped"); do
+    grep -q -x -F "$e" "$t/root$prefix/$lib/mavergreen-shipped.txt" || fail "mavergreen-shipped.txt does not list $e: $(cat "$t/root$prefix/$lib/mavergreen-shipped.txt")"
+  done
+  grep -q 'pip-globals' "$t/scripts/preinstall" || fail "the preinstall does not stash what pip installed"
   [ "$(readlink "$t/root$prefix/bin/python")" = "python$ver" ] || fail "bin/python does not link to python$ver"
 
   mkdir -p "$t/fakebin"
@@ -137,8 +144,8 @@ check_pkg() {
   PATH="$t/fakebin:/usr/bin:/bin:/usr/sbin:/sbin" "$t/scripts/postinstall" "$pkg" / "$t/root" > "$t/post.out" 2>&1 \
     || fail "postinstall failed: $(cat "$t/post.out")"
   got="$(ls "$t/root/usr/local/mavergreen/bin" | tr '\n' ' ')"
-  [ "$got" = "python python-$nodot python3 python3-$nodot python$ver python$ver-$nodot " ] \
-    || fail "the farm exports '$got', not python, python3 and python$ver, bare and as -$nodot"
+  [ "$got" = "pip pip-$nodot pip3 pip3-$nodot pip$ver pip$ver-$nodot python python-$nodot python3 python3-$nodot python$ver python$ver-$nodot " ] \
+    || fail "the farm exports '$got', not pip, pip3, pip$ver, python, python3 and python$ver, bare and as -$nodot"
   [ "$(cat "$t/root/usr/local/mavergreen/var/mavergreen/selections/python")" = "$short" ] \
     || fail "installing the only member did not select it"
   tar -tzf "$tests" > "$t/tests-list" || fail "cannot list $tests"
@@ -202,7 +209,7 @@ printf '#!/bin/sh\nexit 1\n' > "$t/fakebin/sysctl"
 PATH="$t/fakebin:/usr/bin:/bin:/usr/sbin:/sbin" "$t/scripts/postinstall" "$pkg" / "$t/root" > "$t/post.out" 2>&1 \
   || fail "postinstall failed where hw.optional.arm64 does not exist: $(cat "$t/post.out")"
 grep -q x86_64 "$t/root$prefix/$lib/build-details.json" || fail "where hw.optional.arm64 does not exist, build-details.json is not x86_64's"
-echo "PASS tiny stage: base then $id, both arches, the 10.9.5 floor; the payload is $prefix and its updater, without IDLE, tkinter, turtledemo, the tests or pip; the manifest, a preinstall requiring openssl35, the farm's python, python3 and python$ver, the per-arch files linked by hardware; the tests ship apart, the same bytes from each packaging, and a failed packaging leaves nothing"
+echo "PASS tiny stage: base then $id, both arches, the 10.9.5 floor; the payload is $prefix and its updater, without IDLE, tkinter, turtledemo or the tests, with pip and the list of what it ships; the manifest, a preinstall requiring openssl35 and stashing pip's installs, the farm's pip, pip3, pip$ver, python, python3 and python$ver, the per-arch files linked by hardware; the tests ship apart, the same bytes from each packaging, and a failed packaging leaves nothing"
 
 if [ -z "${PY_STAGE:-}" ]; then
   echo "PASS: package (ran: tiny stage; not run here: a real stage, which needs PY_STAGE)"

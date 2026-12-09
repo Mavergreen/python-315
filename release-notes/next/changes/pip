@@ -1,0 +1,1 @@
+pip, pip3 and pip3.15 now come with Python: pip installs into your user site without sudo, and what sudo pip installs into Python survives package updates.

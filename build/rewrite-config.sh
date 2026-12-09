@@ -23,7 +23,8 @@
 #          - a cross build's --build-python, an absolute PATH, names a tree two levels above it, and that
 #            tree becomes /usr/local/mavergreen/python315 (in CONFIG_ARGS and PYTHON_FOR_BUILD).
 #          Fails, naming each file, when any file in TREE, text or binary, still names one of those paths,
-#          the build root, $HOME, Library/Caches or /var/folders.
+#          the build root, $HOME, a home's Library/Caches or /var/folders. ~/Library/Caches and the system's
+#          /Library/Caches, which pip's platformdirs names, are not build-host paths.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 usage() {
@@ -109,11 +110,15 @@ for d in $(spellings "$br"); do rule run "$d/home." "~"; done
     [ "$d" = "$clang22_installed" ] || [ "$d" = "$prefix" ] || printf '%s\n' "$d"
   done
   case "${HOME:-/}" in /) ;; *) printf '%s\n' "$HOME" ;; esac
-  printf '%s\n' Library/Caches /var/folders
+  printf '%s\n' /var/folders
 } > "$t/patterns"
+# spec: tests/contamination-test.sh (homecache) -- a home's caches, not ~/ or the system's /Library/Caches
+homecache='[A-Za-z0-9._-]/Library/Caches'
 
 files_naming() {
-  find "$tree" -type f -exec grep "$@" -l -F -f "$t/patterns" {} + 2> "$t/grep.err" || true
+  { find "$tree" -type f -exec grep "$@" -l -F -f "$t/patterns" {} +
+    find "$tree" -type f -exec grep "$@" -l -E -e "$homecache" {} +
+  } 2> "$t/grep.err" | LC_ALL=C sort -u || true
   [ ! -s "$t/grep.err" ] || die "could not search $tree: $(cat "$t/grep.err")"
 }
 files_naming -I > "$t/files"
@@ -151,6 +156,7 @@ if [ -s "$t/left" ]; then
   while IFS= read -r f; do
     printf 'rewrite-config: %s still names' "$f" >&2
     while IFS= read -r p; do grep -q -F -e "$p" "$f" && printf ' %s' "$p" >&2; done < "$t/patterns"
+    grep -q -E -e "$homecache" "$f" && printf " a home's Library/Caches" >&2
     echo >&2
   done < "$t/left"
   die "files in $tree still name build-host paths (above)"

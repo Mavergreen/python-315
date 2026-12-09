@@ -158,5 +158,9 @@ for left in "$br/tools/make-4.4.1/bin/make" "$home/.netrc" "/Users/somebody/Libr
   grep -q -F "$x/leftover.txt" "$t/out" || fail "the refusal for $left did not name the file: $(cat "$t/out")"
 done
 
+rm -rf "$t/x86_64"; stage x86_64
+printf 'cache = os.path.expanduser("~/Library/Caches")\nsite = "/Library/Caches"\n' > "$t/x86_64/$x/platformdirs.py"
+rewrite x86_64 || fail "rewrite-config.sh refused ~/Library/Caches or /Library/Caches, which name no build host: $(cat "$t/out")"
+
 if HOME="$home" sh "$script" --arch ppc --tree "$t/x86_64" > "$t/out" 2>&1; then fail "rewrite-config.sh took --arch ppc"; fi
-echo "PASS: rewrite-config maps clang22 and the 10.9 SDK (x86_64), clang22-cross and the 11.3 SDK (arm64), sources, HOME and a cross build's build python to installed paths, maps the openssl35 tree python linked to its pkg's prefix, drops the deps' and Recaulk's flags, and refuses any build-host path left"
+echo "PASS: rewrite-config maps clang22 and the 10.9 SDK (x86_64), clang22-cross and the 11.3 SDK (arm64), sources, HOME and a cross build's build python to installed paths, maps the openssl35 tree python linked to its pkg's prefix, drops the deps' and Recaulk's flags, and refuses any build-host path left, but not ~/Library/Caches or /Library/Caches"

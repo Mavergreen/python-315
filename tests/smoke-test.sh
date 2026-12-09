@@ -91,7 +91,10 @@ bad="$(grep -v -x -F -f "$t/allowed" "$t/names" | grep -v -E ' (@rpath|@executab
 [ -z "$bad" ] || { printf '%s\n' "$bad"; fail "an install name or load command is absolute outside /usr/lib and /System (only python3.15's fallback rpath and _ssl's and _hashlib's openssl35 rpath may be)"; }
 cxx="$(grep -E 'libc\+\+|libstdc\+\+' "$t/names" || true)"
 [ -z "$cxx" ] || { printf '%s\n' "$cxx"; fail "the stage links a C++ runtime, but py_toolchain's CXX has no 10.9 libc++ handling"; }
-if ls "$prefix"/bin/pip* > /dev/null 2>&1; then fail "the stage has a pip: $(ls "$prefix"/bin/pip*)"; fi
+for n in pip pip3 "pip$(tr -d '[:space:]' < "$here/../UPSTREAM_VERSION" | cut -d. -f1,2)"; do
+  [ -x "$prefix/bin/$n" ] && grep -q -F 'py="/usr/local/mavergreen/python315/bin/python3.15"' "$prefix/bin/$n" \
+    || fail "bin/$n is not build/pip-wrapper.sh's wrapper for /usr/local/mavergreen/python315"
+done
 [ ! -s "$t/unsigned" ] || { cat "$t/unsigned"; fail "an arm64 Mach-O has no valid ad-hoc signature after the install-name rewrite"; }
 sigs=""
 case " $archs " in
@@ -99,7 +102,7 @@ case " $archs " in
     [ "$signed" -gt 0 ] || fail "the signature check found no arm64 executable or library"
     sigs=", $signed arm64 ad-hoc signatures" ;;
 esac
-echo "PASS static: $(wc -l < "$t/macho" | tr -d ' ') Mach-O files ($archs): compat guard, no contaminating prefix, relative install names, _ssl and _hashlib on openssl35's prefix, no C++ runtime, no unresolved Recaulk name$sigs"
+echo "PASS static: $(wc -l < "$t/macho" | tr -d ' ') Mach-O files ($archs): compat guard, no contaminating prefix, relative install names, _ssl and _hashlib on openssl35's prefix, no C++ runtime, pip's wrappers, no unresolved Recaulk name$sigs"
 
 case " $archs " in
   *" $host "*) ;;
