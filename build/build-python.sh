@@ -145,8 +145,10 @@ done
 for m in _ssl _hashlib; do
   # spec: CPython's Tools/build/check_extension_modules.py (failed_name) -- a module that fails to import is
   #       renamed <name>_failed.<suffix>, which this glob does not match
-  ls "$tree"/lib/python*/lib-dynload/"$m".*.so > /dev/null 2>&1 \
-    || die "make install left no working $m module (see $work/make.log)"
+  ls "$tree"/lib/python*/lib-dynload/"$m".*.so > /dev/null 2>&1 || {
+    grep -i -E 'openssl|ssl\.h' "$work/configure.log" >&2 || true
+    grep -E "(^|[^A-Za-z])$m([^A-Za-z]|\$)" "$work/make.log" | tail -20 >&2 || true
+    die "make install left no working $m module (see $work/make.log)"; }
 done
 if [ "$arch" = arm64 ] && [ -x /usr/bin/codesign ]; then
   find "$tree" -type f -exec /usr/bin/file {} + | sed -n 's/: *Mach-O.*//p' | while read -r f; do
