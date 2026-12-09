@@ -96,7 +96,7 @@ srcrel="../${src#"$work"/}"
 # shellcheck disable=SC2086
 ( cd "$work/build" && py_hermetic /bin/sh "$srcrel/configure" --build="$build" --host="$host" --prefix="$prefix" \
     --enable-shared --without-ensurepip --with-readline=editline --without-system-libmpdec \
-    --without-static-libpython --with-openssl="$OPENSSL35" --with-openssl-rpath=auto $cross $regen \
+    --without-static-libpython --with-openssl="$OPENSSL35" --with-openssl-rpath=no $cross $regen \
     CC="$CC" CPP="$CC -E" CXX="$CXX" AR="$AR" \
     CPPFLAGS="$cppflags" LDFLAGS="$ldflags" LIBS="$libs" ) > "$work/configure.log" 2>&1 || {
   tail -40 "$work/configure.log" >&2; die "configure failed ($work/configure.log)"; }
@@ -107,8 +107,12 @@ for d in "$(py_build_root)" "$work" "$src"; do
   for p in "$d" "$(cd -P "$d" && pwd)"; do prefix_maps="$prefix_maps -ffile-prefix-map=$p=."; done
 done
 # shellcheck disable=SC2086
+# spec: CPython's configure.ac ("rpath to libssl and libcrypto") -- --with-openssl-rpath asks the build
+#       host's ld whether it is GNU's, and a Linux cross build then gives ld64.lld GNU's -rpath= spelling, so
+#       configure links no OpenSSL program; the build tree's rpath, which the build's import check needs,
+#       goes here instead, and below every image but _ssl's and _hashlib's loses it
 ( cd "$work/build" && py_hermetic "$make" -j"$jobs" $plat CFLAGS_NODIST="${prefix_maps# }" \
-    LDFLAGS_NODIST=-Wl,-oso_prefix,. ) > "$work/make.log" 2>&1 || {
+    LDFLAGS_NODIST="-Wl,-oso_prefix,. -Wl,-rpath,$OPENSSL35/lib" ) > "$work/make.log" 2>&1 || {
   tail -40 "$work/make.log" >&2; die "make failed ($work/make.log)"; }
 rm -rf "${stage:?}$prefix"
 # shellcheck disable=SC2086
@@ -133,13 +137,16 @@ find "$tree" -type f -exec /usr/bin/file {} + | sed -n 's/: *Mach-O.*//p' | whil
   fi
 done
 # spec: INGREDIENTS.md "Install names" -- _ssl and _hashlib find libssl and libcrypto where the openssl35 pkg
-#       installs them; the build tree's rpath, which let the build import them, goes
+#       installs them; the build tree's rpath, which let the build import them, goes from every image
 osslpaths=""
 for d in "$OPENSSL35" "$(cd -P "$OPENSSL35" && pwd)"; do osslpaths="$osslpaths $d/lib"; done
 find "$tree" -type f -exec /usr/bin/file {} + | sed -n 's/: *Mach-O.*//p' | while read -r f; do
   for d in $osslpaths; do
     "$CLANG22_BIN/llvm-otool" -l "$f" | awk '$1 == "path" { print $2 }' | grep -qxF "$d" || continue
-    "$INT" -rpath "$d" /usr/local/mavergreen/openssl35/lib "$f"
+    case "${f##*/}" in
+      _ssl.*.so|_hashlib.*.so) "$INT" -rpath "$d" /usr/local/mavergreen/openssl35/lib "$f" ;;
+      *) "$INT" -delete_rpath "$d" "$f" ;;
+    esac
   done
 done
 for m in _ssl _hashlib; do

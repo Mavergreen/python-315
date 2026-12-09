@@ -67,8 +67,10 @@ the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
 - **Flags:** `--enable-shared --without-ensurepip --with-readline=editline --without-system-libmpdec`,
   plus `--without-static-libpython`. A static `libpython3.15.a` would carry calls to Recaulk's
   back-fills without Recaulk, so a program linked against it alone fails on 10.9; embedders link
-  the dylib. `--with-openssl` names the fetched openssl35 tree, and `--with-openssl-rpath=auto` gives
-  `_ssl` and `_hashlib` its `lib` as an rpath, so the build's own import check loads them. A native build presets
+  the dylib. `--with-openssl` names the fetched openssl35 tree, with `--with-openssl-rpath=no`:
+  configure asks the build host's `ld` whether it is GNU's, so a Linux cross build would give ld64.lld
+  GNU's `-rpath=` and find no working OpenSSL. `make` passes the tree's `lib` as an rpath in
+  `LDFLAGS_NODIST` instead, so the build's own import check loads `_ssl` and `_hashlib`. A native build presets
   `PYTHON_FOR_REGEN=/usr/bin/false`, so a target that regenerates sources fails instead of running
   whatever `python` the host has.
 - **Ingredients:** the static libraries through `CPPFLAGS` and `LDFLAGS`, and on x86_64 Recaulk's
