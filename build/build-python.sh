@@ -107,9 +107,9 @@ for d in "$(py_build_root)" "$work" "$src"; do
   for p in "$d" "$(cd -P "$d" && pwd)"; do prefix_maps="$prefix_maps -ffile-prefix-map=$p=."; done
 done
 # shellcheck disable=SC2086
-# spec: CPython's configure.ac ("rpath to libssl and libcrypto") -- --with-openssl-rpath asks the build
-#       host's ld whether it is GNU's, and a Linux cross build then gives ld64.lld GNU's -rpath= spelling, so
-#       configure links no OpenSSL program; the build tree's rpath, which the build's import check needs,
+# spec: https://github.com/python/cpython/blob/v3.15.2/configure.ac ("rpath to libssl and libcrypto") --
+#       --with-openssl-rpath asks the build host's ld whether it is GNU's, and a Linux cross build then gives
+#       ld64.lld GNU's -rpath= spelling, so configure links no OpenSSL program; the build tree's rpath, which the build's import check needs,
 #       goes here instead, and below every image but _ssl's and _hashlib's loses it
 ( cd "$work/build" && py_hermetic "$make" -j"$jobs" $plat CFLAGS_NODIST="${prefix_maps# }" \
     LDFLAGS_NODIST="-Wl,-oso_prefix,. -Wl,-rpath,$OPENSSL35/lib" ) > "$work/make.log" 2>&1 || {
@@ -150,8 +150,8 @@ find "$tree" -type f -exec /usr/bin/file {} + | sed -n 's/: *Mach-O.*//p' | whil
   done
 done
 for m in _ssl _hashlib; do
-  # spec: CPython's Tools/build/check_extension_modules.py (failed_name) -- a module that fails to import is
-  #       renamed <name>_failed.<suffix>, which this glob does not match
+  # spec: https://github.com/python/cpython/blob/v3.15.2/Tools/build/check_extension_modules.py (failed_name) --
+  #       a module that fails to import is renamed <name>_failed.<suffix>, which this glob does not match
   ls "$tree"/lib/python*/lib-dynload/"$m".*.so > /dev/null 2>&1 || {
     grep -i -E 'openssl|ssl\.h' "$work/configure.log" >&2 || true
     grep -E "(^|[^A-Za-z])$m([^A-Za-z]|\$)" "$work/make.log" | tail -20 >&2 || true
