@@ -12,3 +12,6 @@ zoneinfo
 compression.zstd
 dbm.ndbm
 hashlib
+ssl
+_ssl
+_hashlib

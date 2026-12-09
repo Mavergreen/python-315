@@ -32,6 +32,30 @@
     },
     {
       "customType": "regex",
+      "managerFilePatterns": [
+        "/^components/openssl35/version$/"
+      ],
+      "matchStrings": [
+        "^(?<currentValue>\\S+)\\s*$"
+      ],
+      "depNameTemplate": "Mavergreen/openssl-35",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-mavericks\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^components/ca-certs/version$/"
+      ],
+      "matchStrings": [
+        "^(?<currentValue>\\S+)\\s*$"
+      ],
+      "depNameTemplate": "Mavergreen/ca-certs",
+      "datasourceTemplate": "github-releases",
+      "versioningTemplate": "regex:^(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)-mavericks\\.(?<build>\\d+)$"
+    },
+    {
+      "customType": "regex",
       "description": "SQLite's version only: sqlite.org's year directory (YEAR) and the tarball's SHA-256 move by hand, since sqlite.org publishes SHA3-256 alone. Until they do, the bump's build fails at the fetch, naming the SHA-256 it got.",
       "managerFilePatterns": [
         "/^components/sqlite/version$/"

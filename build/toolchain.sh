@@ -2,12 +2,14 @@
 #   usage: . build/toolchain.sh; py_toolchain x86_64|arm64
 #          Exports CC, CXX, AR, RANLIB, NM, CLANG22, CLANG22_BIN, SDKROOT and MACOSX_DEPLOYMENT_TARGET
 #          (10.9 or 11.0) for one arch; for x86_64 also RECAULK_LIB (the pinned librecaulk.a) and
-#          RECAULK_INCLUDE, and for arm64 unsets them. clang22 is the release components/clang22/version
+#          RECAULK_INCLUDE, and for arm64 unsets them; for both, OPENSSL35 (the pinned openssl35 release's
+#          tree, both arches in one, which _ssl and _hashlib link). clang22 is the release components/clang22/version
 #          pins: on Mac OS X 10.9 the installed /usr/local/mavergreen/clang22, which must be that
 #          release; elsewhere whatever shipyard's fetch_clang22.sh gives for this host (on x86_64 Linux
 #          the release's Linux archive, on a modern Mac the clang22-cross pkg). CC never reads the
 #          driver's .cfg: target, SDK (shipyard's fetch_sdk.sh pin) and linker (lld) are all explicit.
-#          Recaulk is the release components/recaulk/version pins, extracted on every host.
+#          Recaulk and openssl35 are the releases components/recaulk/version and
+#          components/openssl35/version pin, extracted on every host.
 #          py_toolchain_can_build ARCH prints why and returns 1 when this host cannot build ARCH.
 : "${MAVERICKS_ROOT:=$(cd "$(dirname "$0")/.." && pwd)}"
 . "$MAVERICKS_ROOT/build/msc.sh"
@@ -102,4 +104,10 @@ py_toolchain() {
   else
     unset RECAULK_LIB RECAULK_INCLUDE
   fi
+  _pt_ov="$(py_pin openssl35)"
+  OPENSSL35="$(py_build_root)/toolchain/openssl35-$_pt_ov"
+  py_fetch_pkg openssl35 "$_pt_ov" "$OPENSSL35" || { echo "py_toolchain: could not fetch openssl35 $_pt_ov" >&2; return 1; }
+  [ -f "$OPENSSL35/lib/libssl.3.dylib" ] && [ -f "$OPENSSL35/include/openssl/ssl.h" ] || {
+    echo "py_toolchain: openssl35 $_pt_ov has no lib/libssl.3.dylib or include/openssl/ssl.h" >&2; return 1; }
+  export OPENSSL35
 }

@@ -11,6 +11,8 @@ is an input to the product; the *own upstream* is the thing this repo exists to 
 | zstd (static `libzstd.a`) | `components/zstd/version` | ✅ `github-releases` on `facebook/zstd` | repackage |
 | clang22 (the compiler: the Linux archive on Linux, the cross pkg on a modern Mac, the installed release on 10.9) | `components/clang22/version` | ✅ `github-releases` on `Mavergreen/clang-22`, `-mavericks.N` versioning | repackage |
 | Recaulk (`librecaulk.a`, linked into the x86_64 build) | `components/recaulk/version` | ✅ shipyard preset manager, `github-releases` on `Mavergreen/recaulk` | repackage |
+| openssl35 (shared `libssl.3` and `libcrypto.3`, which `_ssl` and `_hashlib` load from the openssl35 pkg, which the pkg requires) | `components/openssl35/version` | ✅ `github-releases` on `Mavergreen/openssl-35`, `-mavericks.N` versioning | repackage |
+| ca-certs (CI only: installed before openssl35, whose pkg requires it, so the smoke's `ssl` trusts its bundle; nothing of it ships) | `components/ca-certs/version` | ✅ `github-releases` on `Mavergreen/ca-certs`, `-mavericks.N` versioning | no release: nothing shipped changes |
 | MacOSX10.9 and 11.3 SDKs, Sparkle framework | `Mavergreen/shipyard@v1` | ✅ github-actions manager tracks the tag | `@v1` is a moving tag, so content moves without a path changing |
 | GNU make (build-only: runs CPython's Makefile, and nothing of it ships) | `components/make/version` (`VERSION`, `SHA256`) | ✅ `git-tags` on GNU's `make.git` moves `VERSION`; `SHA256` moves by hand | no release: nothing shipped changes. Retires when the family ships a make product, which the build then takes as a tool |
 | longboat (CI only: modern-smoke installs it, because clang22-cross's preinstall requires it, and runs `longboat install 11.3` for the SDK the arm64 sysconfig names; nothing of it ships) | `components/longboat/version` | ✅ `github-releases` on `Mavergreen/longboat`, `YYYYMMDD.N` versioning | no release: nothing shipped changes |
@@ -37,7 +39,7 @@ can: SHA-1 or SHA-256, never a GPG signature or SHA3. `build/fetch-ingredient.sh
   GPG and publishes no checksum. The 4.4.1 pin was recorded from a tarball whose SHA-512 and size
   matched pkgsrc's `devel/gmake/distinfo`. A Renovate bump fails at the fetch, naming the SHA-256 it
   got, until `SHA256` follows.
-- **clang22, Recaulk:** shipyard's `fetch_product_pkg.sh`, against each release's `SHA256SUMS`. On
+- **clang22, Recaulk, openssl35, ca-certs:** shipyard's `fetch_product_pkg.sh`, against each release's `SHA256SUMS`. On
   10.9 the installed clang22 is used instead, and the build stops unless it is the pinned release.
 
 ## How the static libraries are built
@@ -65,21 +67,25 @@ the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
 - **Flags:** `--enable-shared --without-ensurepip --with-readline=editline --without-system-libmpdec`,
   plus `--without-static-libpython`. A static `libpython3.15.a` would carry calls to Recaulk's
   back-fills without Recaulk, so a program linked against it alone fails on 10.9; embedders link
-  the dylib. `--with-openssl=/nonexistent` stops configure looking for OpenSSL in the build host's
-  `/usr/local/ssl`, `/usr/pkg`, `/usr/local` and `/usr`, which would put those paths in the installed
-  build configuration; it goes when OpenSSL becomes an ingredient. A native build presets
+  the dylib. `--with-openssl` names the fetched openssl35 tree, and `--with-openssl-rpath=auto` gives
+  `_ssl` and `_hashlib` its `lib` as an rpath, so the build's own import check loads them. A native build presets
   `PYTHON_FOR_REGEN=/usr/bin/false`, so a target that regenerates sources fails instead of running
   whatever `python` the host has.
 - **Ingredients:** the static libraries through `CPPFLAGS` and `LDFLAGS`, and on x86_64 Recaulk's
   headers and `librecaulk.a`. `libpython3.15.dylib` exports Recaulk's back-fills (`clock_gettime`,
   `openat`, ...) and hides Recaulk's internals.
-- **Modules:** `Modules/Setup.local` disables `_ssl` and `_hashlib` (no OpenSSL in this release:
-  `hashlib` uses CPython's built-in HACL\* code), and `_tkinter` and `_gdbm`, which are not offered.
+- **Modules:** `_ssl` and `_hashlib` link openssl35; `hashlib` prefers OpenSSL's digests and keeps
+  CPython's built-in HACL\* code for the rest. `Modules/Setup.local` disables `_tkinter` and `_gdbm`,
+  which are not offered.
 - **Install names:** `libpython3.15.dylib` is `@rpath/libpython3.15.dylib`, and each Mach-O that
   loads it finds it through an rpath relative to itself, so the tree is relocatable. `python3.15`
   alone has a second rpath after that one, `/usr/local/mavergreen/python315/lib`: a venv's copied
   interpreter (`venv.create()`, `python3.15 -m venv --copies`) has no `lib` beside it, and finds
-  libpython there. The smoke test allows that one absolute path, on that one file.
+  libpython there. The smoke test allows that one absolute path, on that one file. `_ssl` and `_hashlib`
+  find `libssl.3.dylib` and `libcrypto.3.dylib` (`@rpath` IDs) through the rpath
+  `/usr/local/mavergreen/openssl35/lib`, where the openssl35 pkg installs them; the build replaces the
+  build tree's rpath with it, and `rewrite-config.sh` maps the tree to that prefix in the installed
+  build configuration, so an extension built later links the same OpenSSL.
 - **No C++:** nothing in this build compiles or links C++, and `tests/smoke-test.sh` fails if a
   Mach-O loads a C++ runtime, since clang22's `CXX` here has no 10.9 libc++ handling.
 - **Patches:** each file in `patches/` says why it exists and when to drop it.
@@ -172,6 +178,7 @@ public key is the family's, in `updater/ed25519_key.pub`.
 - upstream: UPSTREAM_VERSION
 - clang22: components/clang22/version
 - recaulk: components/recaulk/version
+- openssl35: components/openssl35/version
 - sqlite: components/sqlite/version
 - xz: components/xz/version
 - zstd: components/zstd/version
@@ -183,7 +190,7 @@ public key is the family's, in `updater/ed25519_key.pub`.
 
 ## Trust
 
-- trust: none: _ssl and _hashlib are disabled
+- trust: keychain-union: tests/smoke-runtime.sh (ssl's default verify paths are openssl35's, whose libcrypto adds the keychain's anchors and vetoes its denials, and whose cert.pem is ca-certs' bundle; never certifi)
 
 ## Conformance deviations
 

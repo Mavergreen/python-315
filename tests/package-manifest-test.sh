@@ -100,6 +100,7 @@ expand() {
     fi
   done
   [ -x "$t/scripts/postinstall" ] || fail "the $id component has no postinstall"
+  grep -q -w openssl35 "$t/scripts/preinstall" 2>/dev/null || fail "the $id preinstall does not require openssl35"
 }
 
 check_pkg() {
@@ -201,7 +202,7 @@ printf '#!/bin/sh\nexit 1\n' > "$t/fakebin/sysctl"
 PATH="$t/fakebin:/usr/bin:/bin:/usr/sbin:/sbin" "$t/scripts/postinstall" "$pkg" / "$t/root" > "$t/post.out" 2>&1 \
   || fail "postinstall failed where hw.optional.arm64 does not exist: $(cat "$t/post.out")"
 grep -q x86_64 "$t/root$prefix/$lib/build-details.json" || fail "where hw.optional.arm64 does not exist, build-details.json is not x86_64's"
-echo "PASS tiny stage: base then $id, both arches, the 10.9.5 floor; the payload is $prefix and its updater, without IDLE, tkinter, turtledemo, the tests or pip; the manifest, the farm's python, python3 and python$ver, the per-arch files linked by hardware; the tests ship apart, the same bytes from each packaging, and a failed packaging leaves nothing"
+echo "PASS tiny stage: base then $id, both arches, the 10.9.5 floor; the payload is $prefix and its updater, without IDLE, tkinter, turtledemo, the tests or pip; the manifest, a preinstall requiring openssl35, the farm's python, python3 and python$ver, the per-arch files linked by hardware; the tests ship apart, the same bytes from each packaging, and a failed packaging leaves nothing"
 
 if [ -z "${PY_STAGE:-}" ]; then
   echo "PASS: package (ran: tiny stage; not run here: a real stage, which needs PY_STAGE)"

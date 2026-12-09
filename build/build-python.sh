@@ -2,7 +2,8 @@
 # platform: host-agnostic
 #   usage: build/build-python.sh --arch x86_64|arm64 [--build-python PATH] --stage DIR
 #          Builds CPython (UPSTREAM_VERSION) for one arch with py_toolchain's clang22, the static deps from
-#          build-deps.sh and, for x86_64, Recaulk, every step in a hermetic environment, and installs it
+#          build-deps.sh, openssl35's shared libssl and libcrypto (for _ssl and _hashlib) and, for x86_64,
+#          Recaulk, every step in a hermetic environment, and installs it
 #          to DIR/usr/local/mavergreen/python315 with install names relative to the tree. An arch other
 #          than this host's, and every arch on Linux, is a cross build and needs --build-python: a python3.15 of
 #          the same version that runs here (build/build-host-python.sh makes one). Debug info names sources and objects relative to the
@@ -75,7 +76,7 @@ done
 
 # platform: HFS+ keeps mtimes in whole seconds, so make ignores a Modules/Setup.local written in the
 #           same second as the Makefile configure writes
-printf '*disabled*\n_ssl\n_hashlib\n_tkinter\n_gdbm\n' > "$work/build/Modules/Setup.local"
+printf '*disabled*\n_tkinter\n_gdbm\n' > "$work/build/Modules/Setup.local"
 
 cppflags="-I$work/deps/include"
 ldflags="-L$work/deps/lib -Wl,-headerpad_max_install_names"
@@ -95,7 +96,7 @@ srcrel="../${src#"$work"/}"
 # shellcheck disable=SC2086
 ( cd "$work/build" && py_hermetic /bin/sh "$srcrel/configure" --build="$build" --host="$host" --prefix="$prefix" \
     --enable-shared --without-ensurepip --with-readline=editline --without-system-libmpdec \
-    --without-static-libpython --with-openssl=/nonexistent $cross $regen \
+    --without-static-libpython --with-openssl="$OPENSSL35" --with-openssl-rpath=auto $cross $regen \
     CC="$CC" CPP="$CC -E" CXX="$CXX" AR="$AR" \
     CPPFLAGS="$cppflags" LDFLAGS="$ldflags" LIBS="$libs" ) > "$work/configure.log" 2>&1 || {
   tail -40 "$work/configure.log" >&2; die "configure failed ($work/configure.log)"; }
@@ -131,6 +132,22 @@ find "$tree" -type f -exec /usr/bin/file {} + | sed -n 's/: *Mach-O.*//p' | whil
     "$INT" -change "$prefix/lib/$lib" "@rpath/$lib" -add_rpath "@loader_path/$up/lib" "$f"
   fi
 done
+# spec: INGREDIENTS.md "Install names" -- _ssl and _hashlib find libssl and libcrypto where the openssl35 pkg
+#       installs them; the build tree's rpath, which let the build import them, goes
+osslpaths=""
+for d in "$OPENSSL35" "$(cd -P "$OPENSSL35" && pwd)"; do osslpaths="$osslpaths $d/lib"; done
+find "$tree" -type f -exec /usr/bin/file {} + | sed -n 's/: *Mach-O.*//p' | while read -r f; do
+  for d in $osslpaths; do
+    "$CLANG22_BIN/llvm-otool" -l "$f" | awk '$1 == "path" { print $2 }' | grep -qxF "$d" || continue
+    "$INT" -rpath "$d" /usr/local/mavergreen/openssl35/lib "$f"
+  done
+done
+for m in _ssl _hashlib; do
+  # spec: CPython's Tools/build/check_extension_modules.py (failed_name) -- a module that fails to import is
+  #       renamed <name>_failed.<suffix>, which this glob does not match
+  ls "$tree"/lib/python*/lib-dynload/"$m".*.so > /dev/null 2>&1 \
+    || die "make install left no working $m module (see $work/make.log)"
+done
 if [ "$arch" = arm64 ] && [ -x /usr/bin/codesign ]; then
   find "$tree" -type f -exec /usr/bin/file {} + | sed -n 's/: *Mach-O.*//p' | while read -r f; do
     "$CLANG22_BIN/llvm-otool" -hv "$f" | grep -q -E 'EXECUTE|DYLIB|BUNDLE' || continue
@@ -142,7 +159,7 @@ if [ "$arch" = arm64 ] && [ -x /usr/bin/codesign ]; then
   done
 fi
 set -- --arch "$arch" --tree "$tree" --srcdir "$src" --srcdir-relative "$srcrel" --builddir "$work/build" --deps "$work/deps" \
-  --build-root "$(py_build_root)" --sdk "$SDKROOT" --clang22 "$CLANG22"
+  --build-root "$(py_build_root)" --sdk "$SDKROOT" --clang22 "$CLANG22" --openssl "$OPENSSL35"
 [ "$arch" != x86_64 ] || set -- "$@" --recaulk-include "$RECAULK_INCLUDE" --recaulk-libs "$libs"
 [ -z "$cross" ] || set -- "$@" --build-python "$build_python"
 sh "$here/rewrite-config.sh" "$@" > "$work/rewritten" || die "the installed build configuration still names build-host paths"

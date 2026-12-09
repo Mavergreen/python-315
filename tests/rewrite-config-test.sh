@@ -16,9 +16,10 @@ work="$br/cpython-x86_64.Ab12Cd"
 src="$work/src/Python-$ver"; bld="$work/build"; deps="$work/deps"
 recaulk="$br/toolchain/recaulk-1"
 clang="$br/toolchain/clang22-cross-1"
+ossl="$br/toolchain/openssl35-1"
 home="$t/home"
 sdk109="$home/Library/Caches/mavericks-sdk/MacOSX10.9.sdk"; sdk113="$home/Library/Caches/mavericks-sdk/MacOSX11.3.sdk"
-mkdir -p "$src" "$bld" "$deps" "$recaulk" "$clang" "$sdk109" "$sdk113" "$br/home.Xy34Zw"
+mkdir -p "$src" "$bld" "$deps" "$recaulk" "$clang" "$ossl" "$sdk109" "$sdk113" "$br/home.Xy34Zw"
 bldp="$(cd -P "$bld" && pwd)"
 libs="$recaulk/lib/librecaulk.a -framework Security -lobjc"
 
@@ -37,6 +38,8 @@ build_time_vars = {
  'CONFIG_ARGS': "'--prefix=$prefix' 'CPPFLAGS=$_cpp' 'LIBS=$_libs'",
  'LIBS': '-ldl $_libs -framework CoreFoundation',
  'MODULE__CTYPES_CFLAGS': '-fno-strict-overflow -I$_sdk/usr/include/ffi -DUSING_APPLE_OS_LIBFFI=1',
+ 'MODULE__SSL_LDFLAGS': '-L$ossl/lib -Wl,-rpath,$ossl/lib -lssl -lcrypto',
+ 'OPENSSL_INCLUDES': '-I$ossl/include',
  'PY_CPPFLAGS': '-IInclude -I$src/Include -I$deps/include',
  'CPPFLAGS': '-IInclude -I../src/Python-$ver/Include',
  'VPATH': '../src/Python-$ver',
@@ -63,7 +66,7 @@ rewrite() {
   _arch=$1; shift
   case "$_arch" in x86_64) _sdk=$sdk109 ;; arm64) _sdk=$sdk113 ;; esac
   set -- --arch "$_arch" --tree "$t/$_arch" --srcdir "$src" --srcdir-relative "../src/Python-$ver" --builddir "$bld" --deps "$deps" --build-root "$br" \
-    --sdk "$_sdk" --clang22 "$clang" "$@"
+    --sdk "$_sdk" --clang22 "$clang" --openssl "$ossl" "$@"
   [ "$_arch" = arm64 ] || set -- "$@" --recaulk-include "$recaulk/include/recaulk" --recaulk-libs "$libs"
   HOME="$home" sh "$script" "$@" > "$t/out" 2>&1
 }
@@ -86,6 +89,8 @@ is CONFIGURE_LDFLAGS x86_64 "'-Wl,-headerpad_max_install_names'"
 is CONFIG_ARGS x86_64 "\"'--prefix=$prefix' 'CPPFLAGS=' 'LIBS='\""
 is LIBS x86_64 "'-ldl  -framework CoreFoundation'"
 is MODULE__CTYPES_CFLAGS x86_64 "'-fno-strict-overflow -I/usr/local/mavergreen/sdk10-9/SDKs/MacOSX10.9.sdk/usr/include/ffi -DUSING_APPLE_OS_LIBFFI=1'"
+is MODULE__SSL_LDFLAGS x86_64 "'-L/usr/local/mavergreen/openssl35/lib -Wl,-rpath,/usr/local/mavergreen/openssl35/lib -lssl -lcrypto'"
+is OPENSSL_INCLUDES x86_64 "'-I/usr/local/mavergreen/openssl35/include'"
 is PY_CPPFLAGS x86_64 "'-IInclude -I$libpl/Include'"
 is abs_builddir x86_64 "'$libpl'"
 is srcdir x86_64 "'$libpl'"
@@ -109,6 +114,7 @@ rewrite arm64 || fail "the arm64 rewrite failed: $(cat "$t/out")"
 is CC arm64 "'/usr/local/mavergreen/clang22-cross/bin/clang --no-default-config --target=arm64-apple-macos11.0 -isysroot /usr/local/mavergreen/sdk11-3/SDKs/MacOSX11.3.sdk -fuse-ld=lld'"
 is MODULE__CTYPES_CFLAGS arm64 "'-fno-strict-overflow -I/usr/local/mavergreen/sdk11-3/SDKs/MacOSX11.3.sdk/usr/include/ffi -DUSING_APPLE_OS_LIBFFI=1'"
 is CONFIGURE_CPPFLAGS arm64 "''"
+is OPENSSL_INCLUDES arm64 "'-I/usr/local/mavergreen/openssl35/include'"
 grep -q -F 'CC = "/usr/local/mavergreen/clang22-cross/bin/clang"' "$t/arm64/bin/python$mm-config" || fail "arm64 python$mm-config's clang22 is not clang22-cross: $(cat "$t/arm64/bin/python$mm-config")"
 grep -q -F 'lib/pkgconfig' "$t/out" && fail "the arm64 pkgconfig names no build-host path, yet was rewritten"
 cmp -s "$t/x86_64/lib/pkgconfig/python-$mm.pc" "$t/arm64/lib/pkgconfig/python-$mm.pc" || fail "the x86_64 pkgconfig still differs from arm64's: $(cat "$t/x86_64/lib/pkgconfig/python-$mm.pc")"
@@ -153,4 +159,4 @@ for left in "$br/tools/make-4.4.1/bin/make" "$home/.netrc" "/Users/somebody/Libr
 done
 
 if HOME="$home" sh "$script" --arch ppc --tree "$t/x86_64" > "$t/out" 2>&1; then fail "rewrite-config.sh took --arch ppc"; fi
-echo "PASS: rewrite-config maps clang22 and the 10.9 SDK (x86_64), clang22-cross and the 11.3 SDK (arm64), sources, HOME and a cross build's build python to installed paths, drops the deps' and Recaulk's flags, and refuses any build-host path left"
+echo "PASS: rewrite-config maps clang22 and the 10.9 SDK (x86_64), clang22-cross and the 11.3 SDK (arm64), sources, HOME and a cross build's build python to installed paths, maps the openssl35 tree python linked to its pkg's prefix, drops the deps' and Recaulk's flags, and refuses any build-host path left"

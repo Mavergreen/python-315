@@ -77,8 +77,18 @@ fallback="/usr/local/mavergreen/python315/lib"
 rpaths="$(awk -v p="$py: LC_RPATH " 'index($0, p) == 1 { print substr($0, length(p) + 1) }' "$t/names" | xargs)"
 [ "$rpaths" = "@executable_path/../lib $fallback" ] ||
   fail "python3.15's rpaths are '$rpaths', not @executable_path/../lib then $fallback (the fallback a venv's copied interpreter loads libpython from)"
-bad="$(grep -v -x -F "$py: LC_RPATH $fallback" "$t/names" | grep -v -E ' (@rpath|@executable_path|@loader_path)/| /usr/lib/| /System/' || true)"
-[ -z "$bad" ] || { printf '%s\n' "$bad"; fail "an install name or load command is absolute outside /usr/lib and /System (only python3.15 may carry the absolute fallback rpath)"; }
+# spec: INGREDIENTS.md "Install names" -- _ssl and _hashlib load openssl35's libraries from its pkg's prefix
+ossl=/usr/local/mavergreen/openssl35/lib
+for m in _ssl _hashlib; do
+  so="$(ls "$prefix"/lib/python*/lib-dynload/"$m".*.so 2>/dev/null | head -1)"
+  [ -n "$so" ] || fail "the stage has no $m module"
+  rp="$(awk -v p="$so: LC_RPATH " 'index($0, p) == 1 { print substr($0, length(p) + 1) }' "$t/names" | xargs)"
+  [ "$rp" = "$ossl" ] || fail "$m's rpaths are '$rp', not $ossl"
+  printf '%s\n' "$so: LC_RPATH $ossl" >> "$t/allowed"
+done
+printf '%s\n' "$py: LC_RPATH $fallback" >> "$t/allowed"
+bad="$(grep -v -x -F -f "$t/allowed" "$t/names" | grep -v -E ' (@rpath|@executable_path|@loader_path)/| /usr/lib/| /System/' || true)"
+[ -z "$bad" ] || { printf '%s\n' "$bad"; fail "an install name or load command is absolute outside /usr/lib and /System (only python3.15's fallback rpath and _ssl's and _hashlib's openssl35 rpath may be)"; }
 cxx="$(grep -E 'libc\+\+|libstdc\+\+' "$t/names" || true)"
 [ -z "$cxx" ] || { printf '%s\n' "$cxx"; fail "the stage links a C++ runtime, but py_toolchain's CXX has no 10.9 libc++ handling"; }
 if ls "$prefix"/bin/pip* > /dev/null 2>&1; then fail "the stage has a pip: $(ls "$prefix"/bin/pip*)"; fi
@@ -89,7 +99,7 @@ case " $archs " in
     [ "$signed" -gt 0 ] || fail "the signature check found no arm64 executable or library"
     sigs=", $signed arm64 ad-hoc signatures" ;;
 esac
-echo "PASS static: $(wc -l < "$t/macho" | tr -d ' ') Mach-O files ($archs): compat guard, no contaminating prefix, relative install names, no C++ runtime, no unresolved Recaulk name$sigs"
+echo "PASS static: $(wc -l < "$t/macho" | tr -d ' ') Mach-O files ($archs): compat guard, no contaminating prefix, relative install names, _ssl and _hashlib on openssl35's prefix, no C++ runtime, no unresolved Recaulk name$sigs"
 
 case " $archs " in
   *" $host "*) ;;

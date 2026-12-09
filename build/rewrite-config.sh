@@ -1,7 +1,7 @@
 #!/bin/sh
 # platform: host-agnostic
 #   usage: build/rewrite-config.sh --arch x86_64|arm64 --tree TREE --srcdir DIR [--srcdir-relative PATH]
-#              --builddir DIR --deps DIR --build-root DIR --sdk DIR --clang22 DIR
+#              --builddir DIR --deps DIR --build-root DIR --sdk DIR --clang22 DIR --openssl DIR
 #              [--recaulk-include DIR --recaulk-libs WORDS] [--build-python PATH]
 #          Rewrites every text file in TREE (an installed python315) that names a build-host path, prints
 #          each rewritten file's path relative to TREE, and removes the stale .pyc files of a rewritten .py.
@@ -13,6 +13,7 @@
 #            /usr/local/mavergreen/sdk10-9/SDKs/MacOSX10.9.sdk and arm64's
 #            /usr/local/mavergreen/sdk11-3/SDKs/MacOSX11.3.sdk (a host SDK's .tbd stubs can be newer than
 #            clang22's ld64.lld reads);
+#          - the openssl35 tree python linked becomes /usr/local/mavergreen/openssl35, where its pkg installs;
 #          - the static deps' -I/-L, Recaulk's -isystem and any -ffile-prefix-map go;
 #          - Recaulk's link words go and leave their spaces, as configure spells an empty LIBS, so
 #            both slices' pkgconfig files match and merge;
@@ -27,12 +28,12 @@ set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 usage() {
   echo "usage: build/rewrite-config.sh --arch x86_64|arm64 --tree TREE --srcdir DIR [--srcdir-relative PATH]" \
-    "--builddir DIR --deps DIR --build-root DIR --sdk DIR --clang22 DIR [--recaulk-include DIR --recaulk-libs WORDS]" \
+    "--builddir DIR --deps DIR --build-root DIR --sdk DIR --clang22 DIR --openssl DIR [--recaulk-include DIR --recaulk-libs WORDS]" \
     "[--build-python PATH]" >&2
   exit 2
 }
 die() { echo "rewrite-config: $*" >&2; exit 1; }
-arch=""; tree=""; srcdir=""; srcrel=""; builddir=""; deps=""; br=""; sdk=""; clang22=""; rinc=""; rlibs=""; bpy=""
+arch=""; tree=""; srcdir=""; srcrel=""; builddir=""; deps=""; br=""; sdk=""; clang22=""; ossl=""; rinc=""; rlibs=""; bpy=""
 while [ "$#" -gt 0 ]; do
   [ "$#" -ge 2 ] || usage
   case "$1" in
@@ -45,6 +46,7 @@ while [ "$#" -gt 0 ]; do
     --build-root) br=$2 ;;
     --sdk) sdk=$2 ;;
     --clang22) clang22=$2 ;;
+    --openssl) ossl=$2 ;;
     --recaulk-include) rinc=$2 ;;
     --recaulk-libs) rlibs=$2 ;;
     --build-python) bpy=$2 ;;
@@ -53,7 +55,7 @@ while [ "$#" -gt 0 ]; do
   shift 2
 done
 case "$arch" in x86_64|arm64) ;; *) usage ;; esac
-for v in "$tree" "$srcdir" "$builddir" "$deps" "$br" "$sdk" "$clang22"; do [ -n "$v" ] || usage; done
+for v in "$tree" "$srcdir" "$builddir" "$deps" "$br" "$sdk" "$clang22" "$ossl"; do [ -n "$v" ] || usage; done
 [ -d "$tree" ] || die "no $tree"
 if [ "$arch" = x86_64 ]; then
   [ -n "$rinc" ] && [ -n "$rlibs" ] || die "x86_64 links Recaulk: give --recaulk-include and --recaulk-libs"
@@ -86,6 +88,7 @@ spellings() {
   printf '%s\n' "$1"
 }
 : > "$t/rules"
+for d in $(spellings "$ossl"); do rule map "$d" /usr/local/mavergreen/openssl35; done
 [ -z "$bpyroot" ] || for d in $(spellings "$bpyroot"); do [ "$d" = "$prefix" ] || rule map "$d" "$prefix"; done
 if [ "$arch" = x86_64 ]; then
   rule map "$rlibs" ""
@@ -102,7 +105,7 @@ for d in $(spellings "$br"); do rule run "$d/home." "~"; done
 
 {
   for d in $(spellings "$br") $(spellings "$srcdir") $(spellings "$builddir") $(spellings "$deps") \
-      $(spellings "$sdk") $(spellings "$clang22") ${rinc:+$(spellings "$rinc")} ${bpyroot:+$(spellings "$bpyroot")}; do
+      $(spellings "$sdk") $(spellings "$clang22") $(spellings "$ossl") ${rinc:+$(spellings "$rinc")} ${bpyroot:+$(spellings "$bpyroot")}; do
     [ "$d" = "$clang22_installed" ] || [ "$d" = "$prefix" ] || printf '%s\n' "$d"
   done
   case "${HOME:-/}" in /) ;; *) printf '%s\n' "$HOME" ;; esac

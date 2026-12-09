@@ -10,8 +10,9 @@
 #          unpacked into an installed prefix: entries sorted, owned by root:wheel, dated SOURCE_DATE_EPOCH
 #          (default 0), gzip without a name or time, so the same stage gives the same bytes. Both files
 #          appear in DIR only once both are made. It adds bin/python, and exports only python, python3 and
-#          python3.15. A universal tree's postinstall links its per-arch files for the installing Mac's
-#          hardware with libexec/link-arch-files.sh, which it ships. STAGE is not changed.
+#          python3.15. It requires openssl35, whose libssl and libcrypto _ssl and _hashlib load. A
+#          universal tree's postinstall links its per-arch files for the installing Mac's hardware with
+#          libexec/link-arch-files.sh, which it ships. STAGE is not changed.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 MAVERICKS_ROOT="$(cd "$here/.." && pwd)"; export MAVERICKS_ROOT
@@ -116,7 +117,7 @@ EOF
 fi
 sh "$SHIPYARD_SCRIPTS/stage_product.sh" --stage "$root" --product "$short" --name "Python $ver" \
   --group python --line "$line" --version "$V" --updater-app "$app" --scripts-out "$work/scripts" \
-  --slim-host 'bin/*' --slim-host 'lib/*.dylib' --slim-host "$lib/lib-dynload/*" "$@" >&2
+  --slim-host 'bin/*' --slim-host 'lib/*.dylib' --slim-host "$lib/lib-dynload/*" --requires openssl35 "$@" >&2
 find "$root" -name '._*' -exec rm -f {} + 2>/dev/null || true
 
 cp "$MAVERICKS_ROOT/scripts/resources/Welcome.html" "$work/resources/"
