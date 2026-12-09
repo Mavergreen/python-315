@@ -98,7 +98,10 @@ the Command Line Tools has no make, and the hermetic `PATH` keeps out any other.
   root install or uninstall. A user who cannot write the prefix gets pip's user-install fallback.
   `lib/python3.15/mavergreen-shipped.txt` lists what `site-packages` and `bin/` ship; the pkg's
   preinstall stashes anything else there under `/usr/local/mavergreen/var/python315/pip-globals`, and
-  its postinstall restores it (`build/hooks.sh`).
+  its postinstall restores it (`build/hooks.sh`). A tree from before the list is read by what
+  3.15.2-mavericks.8 and earlier shipped, so the first upgrade keeps what a user installed with
+  `ensurepip` and pip; that pip itself the shipped one supersedes. An entry the new tree also ships goes
+  to `pip-superseded/<time>/` beside the stash, so a leftover never stops the next upgrade.
 - **No C++:** nothing in this build compiles or links C++, and `tests/smoke-test.sh` fails if a
   Mach-O loads a C++ runtime, since clang22's `CXX` here has no 10.9 libc++ handling.
 - **Patches:** each file in `patches/` says why it exists and when to drop it.

@@ -46,6 +46,37 @@ sh "$t/postinstall" || fail "postinstall failed"
 [ ! -e "$stash" ] || fail "postinstall left $stash: $(find "$stash")"
 [ "$(cat "$t/link.log")" = "--root $vol link python315" ] || fail "postinstall relinked: $(cat "$t/link.log" 2>/dev/null)"
 
+# spec: build/hooks.sh "A tree from before the list" -- 3.15.2-mavericks.8's shape, plus what a user put there
+rm -rf "$tree" "$t/link.log"; mkdir -p "$sp/__pycache__" "$tree/bin"
+for f in README.txt _mavergreen_family.py mavergreen-family.pth; do : > "$sp/$f"; done
+for f in pydoc3 pydoc3.15 python3-config python3.15-config python3.15; do : > "$tree/bin/$f"; done
+ln -s python3.15 "$tree/bin/python"; ln -s python3.15 "$tree/bin/python3"
+mkdir -p "$sp/pip" "$sp/pip-25.0.dist-info" "$sp/requests"; echo old > "$sp/pip/__init__.py"; echo user > "$sp/requests/__init__.py"
+: > "$tree/bin/pip3"; : > "$tree/bin/pip3.15"; printf '#!/bin/sh\n' > "$tree/bin/normalizer"
+sh "$t/preinstall" || fail "preinstall of a tree without the list failed"
+for e in lib/python3.15/site-packages/requests bin/normalizer; do
+  [ -e "$stash/$e" ] && [ ! -e "$tree/$e" ] || fail "preinstall of a tree without the list did not stash $e"
+done
+for e in lib/python3.15/site-packages/pip lib/python3.15/site-packages/pip-25.0.dist-info bin/pip3 bin/python bin/pydoc3 \
+    lib/python3.15/site-packages/_mavergreen_family.py lib/python3.15/site-packages/__pycache__; do
+  [ ! -e "$stash/$e" ] && [ ! -L "$stash/$e" ] || fail "preinstall of a tree without the list stashed $e, which that release shipped or the new pip supersedes"
+done
+stage 26.2
+sh "$t/postinstall" 2> "$t/err" || fail "postinstall after a tree without the list failed"
+[ "$(cat "$sp/requests/__init__.py")" = user ] && [ -f "$tree/bin/normalizer" ] || fail "the first upgrade lost what the user installed"
+[ ! -d "$sp/pip-25.0.dist-info" ] || fail "the user's ensurepip dist-info came back beside the shipped pip"
+[ ! -e "$stash" ] || fail "postinstall left $stash"
+
+stage 26.2
+mkdir -p "$stash/bin" "$stash/lib/python3.15/site-packages/fresh"; echo mine > "$stash/bin/pip"
+sh "$t/postinstall" 2> "$t/err" || fail "postinstall with a superseded entry failed"
+[ "$(cat "$tree/bin/pip")" = '#!/bin/sh' ] || fail "postinstall replaced the shipped bin/pip"
+[ -d "$sp/fresh" ] || fail "postinstall did not restore fresh beside a superseded entry"
+[ ! -e "$stash" ] || fail "a superseded entry stayed in $stash, which would stop the next upgrade"
+sup="$(ls -d "$vol/usr/local/mavergreen/var/python315/pip-superseded"/*/bin/pip)" && [ "$(cat "$sup")" = mine ] \
+  || fail "the superseded bin/pip was not kept under pip-superseded"
+grep -q 'this release ships one' "$t/err" || fail "postinstall did not say where the superseded bin/pip went: $(cat "$t/err")"
+
 stage 26.2
 mkdir -p "$sp/requests"; echo user > "$sp/requests/__init__.py"
 mkdir -p "$stash/lib/python3.15/site-packages/requests"
@@ -57,4 +88,4 @@ chmod a-w "$stash/lib/python3.15/site-packages"
 if sh "$t/preinstall" 2> "$t/err"; then fail "preinstall passed when it could not stash requests"; fi
 grep -q 'could not be saved' "$t/err" || fail "the refusal said: $(cat "$t/err")"
 [ -f "$sp/requests/__init__.py" ] || fail "a refused stash lost requests"
-echo "PASS: hooks stash what pip installed into site-packages and bin/ across an upgrade, restore it without replacing what the new tree ships, relink, and stop an upgrade that cannot stash"
+echo "PASS: hooks stash what pip installed into site-packages and bin/ across an upgrade, from a tree with or without the shipped list, restore it without replacing what the new tree ships, keep what it supersedes aside, relink, and stop an upgrade that cannot stash"
