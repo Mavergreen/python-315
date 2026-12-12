@@ -101,6 +101,20 @@ sed -e "s/^\(Result: \)\(FAILURE\)/\1${esc}[1;31m\2${esc}[0m/" -e "s/^\(4 tests 
 cp "$all" "$t/known"
 run "$t/colored.log" 2 || { echo "FAIL colored output: $(cat "$t/out")"; exit 1; }
 
+cat > "$t/dotted.log" <<'EOF'
+0:00:18 load avg: 1.91 [ 82/503/1] test.test_os.test_posix failed (1 failure)
+test_link (test.test_os.test_posix.TestPosixWeaklinking.test_link) ... FAIL
+FAIL: test_link (test.test_os.test_posix.TestPosixWeaklinking.test_link)
+test test.test_os.test_posix failed
+
+1 test failed:
+    test_os.test_posix
+
+Result: FAILURE
+EOF
+echo 'test_os.test_posix.TestPosixWeaklinking.test_link  # reason' > "$t/known"
+run "$t/dotted.log" 2 || { echo "FAIL a module named test.X on its progress line and X in the summary is one module: $(cat "$t/out")"; exit 1; }
+
 { cat "$all"; echo 'test_os.ExecTests.test_whatever'; } > "$t/known"
 if run "$fx/failure.log" 2; then echo "FAIL a listing with no reason passed"; exit 1; fi
 says 'line 7 is not `\[stage:|flaky:|ignore:|nocompiler:\] ' "no reason"
