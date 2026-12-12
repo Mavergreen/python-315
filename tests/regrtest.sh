@@ -125,8 +125,8 @@ awk '
   { gsub(esc "\\[[0-9;]*m", ""); sub(/\r$/, "") }
   function bare(id) { sub(/^test\./, "", id); return id }
   /^[0-9]+:[0-9][0-9]:[0-9][0-9] .*\[ *[0-9]+\/[0-9]+(\/[0-9]+)?\] / {
-    s = substr($0, index($0, "] ") + 2); split(s, w, " "); cur = w[1]
-    if (substr(s, length(cur) + 2) ~ /^failed( \([0-9]+ (errors?|failures?)(, [0-9]+ failures?)?\))?( \([0-9][^)]*\)| --|$)/) plain[cur] = 1
+    s = substr($0, index($0, "] ") + 2); split(s, w, " "); cur = bare(w[1])
+    if (substr(s, length(w[1]) + 2) ~ /^failed( \([0-9]+ (errors?|failures?)(, [0-9]+ failures?)?\))?( \([0-9][^)]*\)| --|$)/) plain[cur] = 1
     next
   }
   /^(FAIL|ERROR|UNEXPECTED SUCCESS): / {
@@ -135,14 +135,14 @@ awk '
     named[cur] = named[cur] " " bare(substr(s, 1, q - 1)); next
   }
   /^[0-9]+ tests? failed:$/ { inblock = 1; next }
-  inblock && /^    / { for (i = 1; i <= NF; i++) failed[$i] = 1; next }
+  inblock && /^    / { for (i = 1; i <= NF; i++) failed[bare($i)] = 1; next }
   inblock { inblock = 0 }
   /^Result: / { result = substr($0, 9) }
   END {
     print "result " result
     for (f in failed) {
       n = split(named[f], ids, " ")
-      if (n == 0 || !(f in plain)) print "id " bare(f)
+      if (n == 0 || !(f in plain)) print "id " f
       for (i = 1; i <= n; i++) print "id " ids[i]
     }
   }' "$t/log" > "$t/parsed"
