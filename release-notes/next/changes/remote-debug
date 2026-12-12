@@ -1,0 +1,1 @@
+Remote debugging (pdb -p, sys.remote_exec) now relies on Python 3.15.3's own fix for Mac OS X 10.9, replacing this package's earlier patch.
