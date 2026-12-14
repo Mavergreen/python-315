@@ -239,13 +239,13 @@ jobs:
         with: { name: mavergreen-python-315, path: dist }
       - name: shipyard's scripts, for the repo's tests in the guest
         run: cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
-      - name: The pinned ca-certs and openssl35 pkgs, which python315's pkg requires
+      # spec: shipyard QUEUE 307 -- a VM job installs its requires' whole closure, in install-products.sh's order
+      - name: The pinned ca-certs and openssl35, which python315's pkg requires, and everything they require
         run: |
           set -eu
-          for p in ca-certs:ca-certs openssl35:openssl-35; do
-            v="$(tr -d '[:space:]' < "components/${p%%:*}/version")"
-            sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" "${p#*:}" "$v" "${p%%:*}-$v.pkg" dist
-          done
+          v() { tr -d '[:space:]' < "components/$1/version"; }
+          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to deps \
+            "ca-certs@$(v ca-certs)" "openssl35@$(v openssl35)"
       - name: Install the pkg on Mac OS X 10.9, smoke it, and run the repo's tests and the regression suite there
         uses: Mavergreen/mavericks-vm@v1
         env:
@@ -262,9 +262,7 @@ jobs:
             set -eu
             sw_vers
             sudo -n true || { echo "the guest's user cannot sudo without a password, and installer needs root"; exit 1; }
-            for p in ca-certs openssl35; do
-              sudo installer -pkg "dist/$p-$(tr -d '[:space:]' < "components/$p/version").pkg" -target /
-            done
+            sh deps/install.sh || exit 1
             sudo installer -pkg "dist/python-$PY_VERSION.pkg" -target /
             /usr/local/bin/mavergreen check
             got="$(/usr/local/mavergreen/python315/bin/python3.15 -I -c 'import plistlib; print(plistlib.load(open("/usr/local/mavergreen/python315/mavergreen.plist", "rb"))["version"])')"
@@ -300,13 +298,13 @@ jobs:
         with: { name: mavergreen-python-315, path: dist }
       - name: shipyard's scripts, for the repo's tests in the guest
         run: cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
-      - name: The pinned ca-certs and openssl35 pkgs, which python315's pkg requires
+      # spec: shipyard QUEUE 307 -- a VM job installs its requires' whole closure, in install-products.sh's order
+      - name: The pinned ca-certs and openssl35, which python315's pkg requires, and everything they require
         run: |
           set -eu
-          for p in ca-certs:ca-certs openssl35:openssl-35; do
-            v="$(tr -d '[:space:]' < "components/${p%%:*}/version")"
-            sh "$SHIPYARD_SCRIPTS/fetch-release-pkg.sh" "${p#*:}" "$v" "${p%%:*}-$v.pkg" dist
-          done
+          v() { tr -d '[:space:]' < "components/$1/version"; }
+          sh "$SHIPYARD_SCRIPTS/install-products.sh" --fetch-to deps \
+            "ca-certs@$(v ca-certs)" "openssl35@$(v openssl35)"
       - name: Install the pkg on Mac OS X 10.9 and run the process and signal modules there, in a fresh guest
         uses: Mavergreen/mavericks-vm@v1
         env:
@@ -323,9 +321,7 @@ jobs:
             set -eu
             sw_vers
             sudo -n true || { echo "the guest's user cannot sudo without a password, and installer needs root"; exit 1; }
-            for p in ca-certs openssl35; do
-              sudo installer -pkg "dist/$p-$(tr -d '[:space:]' < "components/$p/version").pkg" -target /
-            done
+            sh deps/install.sh || exit 1
             sudo installer -pkg "dist/python-$PY_VERSION.pkg" -target /
             /usr/local/bin/mavergreen check
             got="$(/usr/local/mavergreen/python315/bin/python3.15 -I -c 'import plistlib; print(plistlib.load(open("/usr/local/mavergreen/python315/mavergreen.plist", "rb"))["version"])')"
