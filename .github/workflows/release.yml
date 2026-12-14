@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      reconcile:
+        description: "Set by the release retry and the nightly reconcile"
+        type: boolean
+        default: false
       local_release:
         description: "Cut a -mavericks.(N+1) repackage of the current upstream"
         type: boolean
@@ -418,10 +422,10 @@ jobs:
 
   retry:
     needs: [version-check, publish]
-    if: always() && needs.publish.result == 'failure'
+    if: always() && (needs.publish.result == 'failure' || (needs.publish.result == 'skipped' && needs.version-check.outputs.publish == 'yes'))
     permissions: { contents: read, actions: write }
     uses: Mavergreen/shipyard/.github/workflows/retry-release.yml@v1
-    with: { version: "${{ needs.version-check.outputs.version }}" }
+    with: { version: "${{ needs.version-check.outputs.version }}", publish-result: "${{ needs.publish.result }}", publishing: "${{ needs.version-check.outputs.publish }}" }
 
   required:
     name: required (release)
