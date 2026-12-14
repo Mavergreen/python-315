@@ -206,7 +206,7 @@ public key is the family's, in `updater/ed25519_key.pub`.
 
 ## Trust
 
-- trust: deviates: shipyard QUEUE 219 part 3 (ssl does TLS in-process through openssl35, whose libcrypto adds the keychain's anchors and vetoes its denials and whose cert.pem is ca-certs' bundle, never certifi; tests/smoke-runtime.sh checks only those default paths and the CA count, so no trust test of python's own proves the union and the veto until the shared harness does)
+- trust: deviates: QUEUE 286: ssl does TLS in-process through openssl35, whose libcrypto reads ca-certs' compiled trust (formats 1 and 2) and whose cert.pem is ca-certs' bundle, never certifi; but tests/smoke-runtime.sh checks only those default paths and the CA count, so no trust test of python's own proves it yet (python-315's queue: a consumer-table test through ssl, then `mavergreen-trust 1 and 2`)
 
 ## Conformance deviations
 
