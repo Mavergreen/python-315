@@ -20,7 +20,7 @@ bad=0000000000000000000000000000000000000000000000000000000000000000
 echo 9.9.9 > "$t/pins/zstd/version"
 
 run() {
-  MAVERICKS_BUILD_ROOT="$t/root" PY_COMPONENTS="$t/pins" PY_INGREDIENT_BASE_URL="file://$t/srv" \
+  MAVERICKS_BUILD_ROOT="$t/root" PY_COMPONENTS="$t/pins" PY_INGREDIENT_BASE_URL="${BASES:-file://$t/srv}" \
     sh "$script" "$1" --dest "$t/out" 2>"$t/err"
 }
 expect_fail() {
@@ -57,6 +57,20 @@ dir="$(run make)" || { echo "FAIL make good: $(cat "$t/err")"; exit 1; }
 [ -f "$dir/README" ] || { echo "FAIL make good: no tree at $dir"; exit 1; }
 printf 'VERSION=9.9.9\nSHA256=%s\n' "$bad" > "$t/pins/make/version"
 expect_fail make "make sha mismatch" "$bad"
+
+printf 'VERSION=9.9.9\nSHA256=%s\n' "$msha" > "$t/pins/make/version"
+mkdir -p "$t/empty" "$t/corrupt"; echo garbage > "$t/corrupt/make-9.9.9.tar.gz"
+rm -rf "$t/root"
+dir="$(BASES="file://$t/empty file://$t/srv" run make)" || { echo "FAIL make from the second URL when the first lacks it: $(cat "$t/err")"; exit 1; }
+[ -f "$dir/README" ] || { echo "FAIL make from the second URL: no tree at $dir"; exit 1; }
+rm -rf "$t/root"
+dir="$(BASES="file://$t/corrupt file://$t/srv" run make)" || { echo "FAIL make past a URL serving the wrong bytes: $(cat "$t/err")"; exit 1; }
+[ -f "$dir/README" ] || { echo "FAIL make past the wrong bytes: no tree at $dir"; exit 1; }
+rm -rf "$t/root"
+export BASES="file://$t/empty file://$t/corrupt"
+expect_fail make "make when no URL serves it" "could not be fetched"
+unset BASES
+grep -q "file://$t/corrupt/make-9.9.9.tar.gz" "$t/err" || { echo "FAIL make with no URL serving it does not name each URL tried: $(cat "$t/err")"; exit 1; }
 printf 'SHA256=%s\n' "$msha" > "$t/pins/make/version"
 expect_fail make "make no version" "names no VERSION"
 

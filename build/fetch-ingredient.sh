@@ -6,8 +6,10 @@
 #          fetched afresh every run; sqlite, xz and make against the SHA256 in their pin file.
 #          Tarballs are cached in $MAVERICKS_BUILD_ROOT/python-315/ingredients-cache and verified on
 #          every use. Exit 1 on any fetch or verification failure, 2 on a usage error.
-#          Fixture mode: PY_INGREDIENT_BASE_URL replaces the directory each file is downloaded from
-#          (a file:// URL works) and PY_COMPONENTS the components/ directory the pins are read from.
+#          make is tried at ftpmirror.gnu.org, then mirrors.kernel.org, then ftp.gnu.org, each under
+#          the one SHA256. Fixture mode: PY_INGREDIENT_BASE_URL replaces the directories each file is
+#          downloaded from, tried in order when it names several separated by spaces (a file:// URL
+#          works), and PY_COMPONENTS the components/ directory the pins are read from.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/msc.sh"
@@ -29,6 +31,7 @@ pinfile="${PY_COMPONENTS:-$here/../components}/$name/version"
 case "$name" in sqlite|xz|zstd|make) ;; *) usage ;; esac
 [ -f "$pinfile" ] || { echo "fetch-ingredient: no pin file $pinfile" >&2; exit 2; }
 
+mirrors=
 key() { sed -n "s/^$1=//p" "$pinfile" | tr -d '[:space:]'; }
 need() { [ -n "$2" ] || { echo "fetch-ingredient: $pinfile names no $1" >&2; exit 1; }; }
 
@@ -54,9 +57,13 @@ case "$name" in
     v="$(key VERSION)"; sha="$(key SHA256)"
     need VERSION "$v"; need SHA256 "$sha"
     tarball="make-$v.tar.gz"; tree="make-$v"
-    base="https://ftp.gnu.org/gnu/make" ;;
+    base="https://ftpmirror.gnu.org/gnu/make"
+    mirrors="https://mirrors.kernel.org/gnu/make https://ftp.gnu.org/gnu/make" ;;
 esac
-base="${PY_INGREDIENT_BASE_URL:-$base}"
+if [ -n "${PY_INGREDIENT_BASE_URL:-}" ]; then
+  base="${PY_INGREDIENT_BASE_URL%% *}"; mirrors=
+  case "$PY_INGREDIENT_BASE_URL" in *" "*) mirrors="${PY_INGREDIENT_BASE_URL#* }" ;; esac
+fi
 
 if [ "$name" = zstd ]; then
   sums="$(mktemp "${TMPDIR:-/tmp}/fetch-ingredient.XXXXXX")"
@@ -73,7 +80,10 @@ case "$sha" in
 esac
 [ "${#sha}" -eq 64 ] || { echo "fetch-ingredient: '$sha' is not a SHA-256 for $tarball" >&2; exit 1; }
 
-shipyard_fetch_verified "$base/$tarball" "$sha" "$root/ingredients-cache" "$tarball" || {
+urls="$base/$tarball"
+for m in $mirrors; do urls="$urls $m/$tarball"; done
+# shellcheck disable=SC2086 # spec: shipyard QUEUE 303, one sha256 over a list of URLs; none holds a space
+shipyard_fetch_verified_any "$sha" "$root/ingredients-cache/$tarball" $urls || {
   echo "fetch-ingredient: $tarball could not be fetched and verified against $sha" >&2; exit 1; }
 mkdir -p "$dest"
 rm -rf "${dest:?}/$tree"

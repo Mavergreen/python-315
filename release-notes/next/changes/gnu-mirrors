@@ -1,0 +1,1 @@
+Building from source fetches GNU make from GNU's mirrors first, so one slow GNU server no longer stops a build.
