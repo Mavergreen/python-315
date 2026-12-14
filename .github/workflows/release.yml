@@ -341,7 +341,7 @@ jobs:
     needs: [version-check, build]
     if: needs.version-check.outputs.publish == 'yes'
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
     env:
       V: ${{ needs.version-check.outputs.version }}
     steps:
