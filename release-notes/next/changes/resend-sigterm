@@ -1,1 +1,1 @@
-On Mac OS X 10.9, multiprocessing's terminate() no longer leaves join() waiting forever when the kernel loses the first SIGTERM; it is sent once more after a second.
+On Mac OS X 10.9, multiprocessing's terminate() no longer leaves join() waiting forever when the kernel loses the stop signal; join() sends it once more after a second.
