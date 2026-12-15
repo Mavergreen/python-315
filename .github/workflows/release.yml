@@ -326,6 +326,7 @@ jobs:
             /usr/local/bin/mavergreen check
             got="$(/usr/local/mavergreen/python315/bin/python3.15 -I -c 'import plistlib; print(plistlib.load(open("/usr/local/mavergreen/python315/mavergreen.plist", "rb"))["version"])')"
             [ "$got" = "$PY_VERSION" ] || { echo "the installed manifest says $got, not $PY_VERSION"; exit 1; }
+            /usr/local/mavergreen/python315/bin/python3.15 -I tests/terminate-resend-test.py
             sudo tar -xzof "dist/python-$PY_VERSION-tests.tar.gz" -C /usr/local/mavergreen/python315
             sh -c 'REGRTEST_CONTEXT=installed REGRTEST_JOBS=2 REGRTEST_TESTS=tests/fresh-guest-x86_64-10.9.txt sh tests/regrtest.sh /usr/local/mavergreen/python315/bin/python3.15 tests/known-failures/x86_64-10.9.txt; echo $? > regrtest.rc' 2>&1 \
               | tee regrtest-procs-x86_64-10.9.log

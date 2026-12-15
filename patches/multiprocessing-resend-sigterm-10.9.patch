@@ -1,0 +1,66 @@
+Subject: multiprocessing: on Mac OS X 10.9, wait() sends terminate()'s SIGTERM once more
+
+Mac OS X 10.9's kernel (Darwin 13) sometimes loses a SIGTERM sent to a child
+while it execs, on two or more CPUs (Mavergreen shipyard QUEUE 241): a
+spawn-started child that terminate() hits during its exec never exits, and
+join() waits forever. Pool.terminate() hit it in the regression suite
+(test_async_timeout, 49232962920 and 49423413754). Sending the signal once
+more about a second later lands. On Darwin 13 only, terminate() now leaves
+the signal pending, and the first wait() long enough to hold a second's
+grace (join() with no timeout, or one above a second) sends it again if the
+child has not exited by then. Every other system behaves as before.
+
+Not upstreamable as is: CPython does not work around one old kernel's bug.
+Drop it when the product no longer supports Mac OS X 10.9.
+
+--- a/Lib/multiprocessing/popen_fork.py
++++ b/Lib/multiprocessing/popen_fork.py
+@@ -6,6 +6,12 @@
+ 
+ __all__ = ['Popen']
+ 
++# Mac OS X 10.9's kernel (Darwin 13) sometimes loses a SIGTERM sent to a child
++# while it execs, on two or more CPUs; sending it once more about a second
++# later lands. wait() does that for terminate().
++_RESEND_AFTER = 1.0 if (os.uname().sysname == 'Darwin'
++                        and os.uname().release.split('.')[0] == '13') else None
++
+ #
+ # Start child process using fork
+ #
+@@ -17,6 +23,7 @@
+         util._flush_std_streams()
+         self.returncode = None
+         self.finalizer = None
++        self._resend = None
+         self._launch(process_obj)
+ 
+     def duplicate_for_child(self, fd):
+@@ -36,6 +43,18 @@
+ 
+     def wait(self, timeout=None):
+         if self.returncode is None:
++            sig, self._resend = self._resend, None
++            if sig is not None and (timeout is None or timeout > _RESEND_AFTER):
++                from multiprocessing.connection import wait
++                if not wait([self.sentinel], _RESEND_AFTER):
++                    try:
++                        os.kill(self.pid, sig)
++                    except OSError:
++                        pass
++                if timeout is not None:
++                    timeout -= _RESEND_AFTER
++            elif sig is not None:
++                self._resend = sig
+             if timeout is not None:
+                 from multiprocessing.connection import wait
+                 if not wait([self.sentinel], timeout):
+@@ -59,6 +78,8 @@
+ 
+     def terminate(self):
+         self._send_signal(signal.SIGTERM)
++        if _RESEND_AFTER is not None and self.returncode is None:
++            self._resend = signal.SIGTERM
+ 
+     def kill(self):
+         self._send_signal(signal.SIGKILL)
